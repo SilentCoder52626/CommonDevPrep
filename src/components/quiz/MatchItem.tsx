@@ -13,7 +13,7 @@ type Side = 'left' | 'right';
 /** Click a question, then the excerpt from its answer (or the other way round). */
 export function MatchItem({ item, answer, onAnswer }: QuizItemProps<Extract<QuizItem, { kind: 'match' }>>) {
   const index = useContent();
-  const questions = item.questionIds.map((id) => index.byId.get(id)!).filter(Boolean);
+  const questions = useMemo(() => item.questionIds.map((id) => index.byId.get(id)!).filter(Boolean), [index, item.questionIds]);
   const answered = answer?.kind === 'match' ? answer : null;
 
   const [matched, setMatched] = useState<string[]>(() => (answered ? item.questionIds : []));
@@ -25,10 +25,11 @@ export function MatchItem({ item, answer, onAnswer }: QuizItemProps<Extract<Quiz
   const flashTimer = useRef<number>(0);
   useEffect(() => () => window.clearTimeout(flashTimer.current), []);
 
-  const excerpts = useMemo(() => {
-    const terms = [...new Set(questions.flatMap((q) => titleTerms(q.title)))];
-    return Object.fromEntries(questions.map((q) => [q.id, maskTerms(excerptOf(q, 200), terms)]));
-  }, [questions]);
+  // Each excerpt hides only its own question's give-away terms, so every excerpt stays readable.
+  const excerpts = useMemo(
+    () => Object.fromEntries(questions.map((q) => [q.id, maskTerms(excerptOf(q, 200), titleTerms(q.title))])),
+    [questions],
+  );
 
   const pairNumber = (id: string) => matched.indexOf(id) + 1;
 
@@ -57,6 +58,7 @@ export function MatchItem({ item, answer, onAnswer }: QuizItemProps<Extract<Quiz
   const choose = (side: Side, id: string) => {
     if (answered || matched.includes(id)) return;
     if (!selection || selection.side === side) {
+      setMessage('');
       setSelection(selection?.side === side && selection.id === id ? null : { side, id });
       return;
     }

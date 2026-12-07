@@ -1,6 +1,7 @@
 /**
  * Builds interactive quizzes from the Markdown content. Every correct answer comes from the
  * user's own answer files: options are excerpts/titles of real questions, blanks are real key terms.
+ * Distractors are chosen by content similarity so wrong options are plausible, not random.
  */
 import type { ContentIndex, Question } from '@/types/content';
 import type { QuizAnswer, QuizItem, QuizMode, QuizSession, QuizSummary } from '@/types/progress';
@@ -50,25 +51,110 @@ const STOP_WORDS = new Set(
   ),
 );
 
-/** Significant words of a question title (used to mask give-away terms in options). */
-export function titleTerms(title: string): string[] {
-  return [
-    ...new Set(
-      plain(title)
-        .toLowerCase()
-        .split(/[^a-z0-9#+]+/)
-        .filter((w) => w.length >= 4 && !STOP_WORDS.has(w)),
-    ),
-  ];
+/** A word to hide in an excerpt. `exact` terms are code identifiers and are matched case-sensitively. */
+export interface MaskTerm {
+  word: string;
+  exact: boolean;
+}
+
+/**
+ * Give-away terms of a question title: code identifiers (`ToList()`, `Task.WhenAll()`) are masked
+ * exactly as written, so "Count() may count all rows" keeps its prose verb; other significant
+ * words are masked case-insensitively.
+ */
+export function titleTerms(title: string): MaskTerm[] {
+  const terms = new Map<string, MaskTerm>();
+  for (const [, code] of title.matchAll(/`([^`]+)`/g)) {
+    for (const id of code.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []) {
+      if (id.length >= 2) terms.set(`=${id}`, { word: id, exact: true });
+    }
+  }
+  const prose = plain(title.replace(/`[^`]*`/g, ' '))
+    .toLowerCase()
+    .split(/[^a-z0-9#+]+/)
+    .filter((w) => w.length >= 4 && !STOP_WORDS.has(w));
+  for (const w of prose) terms.set(`~${w}`, { word: w, exact: false });
+  return [...terms.values()];
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Replaces each listed word (whole-word, case-insensitive, simple plural) with "•••". */
-export function maskTerms(text: string, words: string[]): string {
-  if (words.length === 0) return text;
-  const re = new RegExp(`\\b(${words.map(escapeRe).join('|')})(e?s)?\\b`, 'gi');
-  return text.replace(re, '•••');
+/** Replaces each listed term (whole word, simple plural) with "•••". */
+export function maskTerms(text: string, terms: MaskTerm[]): string {
+  let out = text;
+  const exact = terms.filter((t) => t.exact).map((t) => escapeRe(t.word));
+  const loose = terms.filter((t) => !t.exact).map((t) => escapeRe(t.word));
+  if (exact.length) out = out.replace(new RegExp(`\\b(${exact.join('|')})(e?s)?\\b`, 'g'), '•••');
+  if (loose.length) out = out.replace(new RegExp(`\\b(${loose.join('|')})(e?s)?\\b`, 'gi'), '•••');
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Similarity: picks distractors that are about the same thing as the question
+// ---------------------------------------------------------------------------------------------
+const SIMILARITY_STOP = new Set(
+  'the and for are but not you can use how why who its it\'s was were been being has had did does any all one two into onto over under ensure should would could will just than then them when what which where how'.split(' '),
+);
+
+const tokens = (text: string): string[] =>
+  plain(text)
+    .toLowerCase()
+    .split(/[^a-z0-9#+]+/)
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w) && !SIMILARITY_STOP.has(w));
+
+type Vector = Map<string, number>;
+
+interface SimilarityModel {
+  /** Title + summary, title weighted double. */
+  full: Map<string, Vector>;
+  /** Title only: detects questions that ask the same thing. */
+  title: Map<string, Vector>;
+}
+
+const models = new WeakMap<ContentIndex, SimilarityModel>();
+
+function similarityModel(index: ContentIndex): SimilarityModel {
+  const cached = models.get(index);
+  if (cached) return cached;
+  const docs = index.questions.map((q) => ({ id: q.id, title: tokens(q.title), summary: tokens(q.summary ?? '') }));
+  const df = new Map<string, number>();
+  for (const d of docs) for (const w of new Set([...d.title, ...d.summary])) df.set(w, (df.get(w) ?? 0) + 1);
+  const idf = (w: string) => Math.log((docs.length + 1) / ((df.get(w) ?? 0) + 1)) + 1;
+  const vectorize = (weighted: Array<[string[], number]>): Vector => {
+    const v: Vector = new Map();
+    for (const [words, weight] of weighted) for (const w of words) v.set(w, (v.get(w) ?? 0) + weight * idf(w));
+    const norm = Math.sqrt([...v.values()].reduce((s, x) => s + x * x, 0)) || 1;
+    for (const [w, x] of v) v.set(w, x / norm);
+    return v;
+  };
+  const model: SimilarityModel = {
+    full: new Map(docs.map((d) => [d.id, vectorize([[d.title, 2], [d.summary, 1]])])),
+    title: new Map(docs.map((d) => [d.id, vectorize([[d.title, 1]])])),
+  };
+  models.set(index, model);
+  return model;
+}
+
+function cosine(a: Vector | undefined, b: Vector | undefined): number {
+  if (!a || !b) return 0;
+  const [small, large] = a.size < b.size ? [a, b] : [b, a];
+  let sum = 0;
+  for (const [w, x] of small) sum += x * (large.get(w) ?? 0);
+  return sum;
+}
+
+/**
+ * Two questions ask the same thing (e.g. "How would you find duplicate records using LINQ?" and
+ * "Find duplicate records in a collection using LINQ") when their titles are nearly identical and
+ * their answers overlap too; a shared word alone ("pipeline" in middleware vs CI/CD) is not enough.
+ * Putting such a pair in one item would make it ambiguous. Related-but-distinct questions
+ * (DI vs Service Locator) stay apart, since they make the best distractors.
+ */
+export function areNearDuplicates(index: ContentIndex, a: Question, b: Question): boolean {
+  const m = similarityModel(index);
+  const title = cosine(m.title.get(a.id), m.title.get(b.id));
+  const content = cosine(m.full.get(a.id), m.full.get(b.id));
+  return title >= 0.95 || (title >= 0.72 && content >= 0.25) || (!!a.summary && excerptOf(a) === excerptOf(b));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -114,26 +200,32 @@ export const isEligible = (mode: QuizMode, q: Question): boolean =>
 // ---------------------------------------------------------------------------------------------
 // Building quizzes
 // ---------------------------------------------------------------------------------------------
-/** Picks `n` distractors, preferring the same topic, then the same Part, then anything. */
+/**
+ * Picks `n` distractors that are plausibly about the same subject: ranked by content similarity
+ * with a bonus for the same topic and Part, never a question that asks the same thing as the
+ * target (or as another chosen distractor). A little shuffling among the closest keeps repeats fresh.
+ */
 function distractors(index: ContentIndex, target: Question, n: number, accept: (q: Question) => boolean): string[] {
-  const pool = index.questions.filter((q) => q.id !== target.id && accept(q));
-  const tiers = [
-    pool.filter((q) => q.partId === target.partId && q.topic === target.topic),
-    pool.filter((q) => q.partId === target.partId && q.topic !== target.topic),
-    pool.filter((q) => q.partId !== target.partId),
-  ];
-  const chosen: string[] = [];
-  const seenExcerpts = new Set([excerptOf(target)]);
-  for (const tier of tiers) {
-    for (const q of shuffle(tier)) {
-      if (chosen.length >= n) break;
-      const ex = excerptOf(q);
-      if (seenExcerpts.has(ex)) continue;
-      seenExcerpts.add(ex);
-      chosen.push(q.id);
-    }
+  const m = similarityModel(index);
+  const targetVector = m.full.get(target.id);
+  const ranked = index.questions
+    .filter((q) => q.id !== target.id && accept(q) && !areNearDuplicates(index, q, target))
+    .map((q) => ({
+      q,
+      score:
+        cosine(targetVector, m.full.get(q.id)) +
+        (q.partId === target.partId && q.topic === target.topic ? 0.3 : q.partId === target.partId ? 0.1 : 0),
+    }))
+    .sort((a, b) => b.score - a.score);
+
+  const shortlist = shuffle(ranked.slice(0, n + 2)).concat(ranked.slice(n + 2));
+  const chosen: Question[] = [];
+  for (const { q } of shortlist) {
+    if (chosen.length >= n) break;
+    if (chosen.some((c) => areNearDuplicates(index, c, q))) continue;
+    chosen.push(q);
   }
-  return chosen;
+  return chosen.map((q) => q.id);
 }
 
 function buildItems(index: ContentIndex, config: QuizConfig, targets: Question[]): QuizItem[] {
@@ -165,15 +257,26 @@ function buildItems(index: ContentIndex, config: QuizConfig, targets: Question[]
         return { kind: 'cloze', questionId: q.id, blanks, bank: shuffle(bank) };
       });
     case 'match': {
-      const rounds: string[][] = [];
-      // Group by topic so each board is coherent; fall back to mixed boards for small topics.
-      const ids = targets.map((q) => q.id);
-      for (let i = 0; i < ids.length; i += 5) rounds.push(ids.slice(i, i + 5));
-      if (rounds.length > 1 && rounds[rounds.length - 1].length < 3) {
-        const tail = rounds.pop()!;
-        rounds[rounds.length - 1].push(...tail);
+      // Targets arrive grouped by topic so each board is coherent. A question is never put on a
+      // board with one that asks the same thing, since their excerpts would be interchangeable.
+      const rounds: Question[][] = [];
+      const fits = (round: Question[], q: Question) => round.length < 5 && !round.some((r) => areNearDuplicates(index, r, q));
+      for (const q of targets) {
+        const open = rounds.find((r) => fits(r, q));
+        if (open) open.push(q);
+        else rounds.push([q]);
       }
-      return rounds.filter((r) => r.length >= 2).map((questionIds) => ({ kind: 'match', questionIds, rightOrder: shuffle(questionIds) }));
+      const last = rounds[rounds.length - 1];
+      if (rounds.length > 1 && last.length < 3) {
+        const host = rounds[rounds.length - 2];
+        if (last.every((q) => !host.some((h) => areNearDuplicates(index, h, q)))) host.push(...rounds.pop()!);
+      }
+      return rounds
+        .filter((r) => r.length >= 2)
+        .map((r) => {
+          const questionIds = r.map((q) => q.id);
+          return { kind: 'match', questionIds, rightOrder: shuffle(questionIds) };
+        });
     }
     case 'timed':
       return targets.map((q) => ({ kind: 'timed', questionId: q.id }));

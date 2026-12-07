@@ -254,14 +254,118 @@ function proseParagraphs(md) {
 }
 
 /**
- * summary: the answer's opening idea (prefers a paragraph that does not start with a bold label),
- * used for multiple-choice options and match pairs.
- * cloze: a paragraph with at least two key terms (**bold** or `code`) for fill-in-the-blanks.
+ * Fallback summary for answers that open with a list or a labelled block instead of prose:
+ * the first bullet list (joined into one paragraph), else the "**Goal:**" statement of a challenge.
  */
-function deriveMaterial(answerMarkdown) {
+function fallbackSummary(md, title) {
+  const blocks = markdownBlocks(md).map((b) => b.trim());
+  for (const block of blocks) {
+    const goal = block.match(/^\*\*Goal:?\*\*:?\s*([\s\S]+)$/i);
+    if (goal && !/\n\s*([-*+]\s|```|\|)/.test(goal[1]) && plainInline(goal[1]).length >= 40) {
+      const g = goal[1].replace(/\s+/g, ' ').trim();
+      return g.charAt(0).toUpperCase() + g.slice(1);
+    }
+  }
+  // the first list or table in the answer, whichever comes first
+  for (const block of blocks) {
+    const lines = block.split('\n');
+    const items = lines.filter((l) => /^([-*+]|\d+\.)\s/.test(l)).map((l) => l.replace(/^([-*+]|\d+\.)\s+/, '').trim());
+    // a list (optionally under a one-line label such as "**Concepts**"); its first items carry the idea
+    if (items.length >= 2 && lines.length - items.length <= 1) {
+      const text = items
+        .slice(0, 3)
+        .map((i) => i.replace(/\s*\((?:Part \d+, )?Q\d+[^)]*\)/g, ''))
+        .map((i) => i.replace(/^\*\*([^*]+?):?\*\*[:.]?\s*/, (_, label) => `${label.replace(/:$/, '')}: `))
+        .map((i) => (/[.!?]$/.test(i) ? i : `${i}.`))
+        .join(' ');
+      if (plainInline(text).length >= 60) return text;
+    }
+    const fromTable = tableSummary(block, title);
+    if (fromTable) return fromTable;
+  }
+  // a bold lead sentence introducing code ("**Model ownership as a many-to-many relationship…:**")
+  const lead = blocks[0]?.match(/^\*\*([^*\n]{40,}?)[:.]?\*\*/);
+  if (lead) return `${lead[1].trim()}.`;
+  return null;
+}
+
+/**
+ * Summary from a comparison table. Columns named in the title ("EF6 | EF Core") are compared on
+ * the first two rows ("Platform: EF6 …; EF Core …"); otherwise the first rows read as "Label: text".
+ */
+function tableSummary(block, title) {
+  const rows = block.split('\n').filter((l) => /^\s*\|/.test(l));
+  if (rows.length < 3 || rows.length !== block.split('\n').length) return null;
+  const cells = (row) => row.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  const header = cells(rows[0]);
+  const body = rows.slice(2).map(cells).filter((r) => r.length === header.length);
+  if (body.length === 0 || header.length < 2) return null;
+  const titleText = plainInline(title).toLowerCase();
+  const compared = header.slice(1).every((h) => h && titleText.includes(plainInline(h).toLowerCase().replace(/ table$/, '')));
+  const sentences = compared
+    ? body.slice(0, 2).map((r) => `${r[0]}: ${r.slice(1).map((c, i) => `${header[i + 1]} ${c}`).join('; ')}.`)
+    : body.slice(0, 3).map((r) => `${r[0]}: ${r[1]}.`);
+  const text = sentences.join(' ').replace(/\.\.$/, '.');
+  return plainInline(text).length >= 60 ? text : null;
+}
+
+/** A leading bold label ("**Complexity:** ...", "**Concepts**") is not part of the idea itself. */
+const stripLeadLabel = (p) => p.replace(/^\*\*[^*\n]{1,30}:\*\*\s*|^\*\*[^*\n]{1,30}\*\*:\s*/, '');
+
+const CLOZE_STOP = new Set(
+  'what which when where while explain difference between would should could does their there with from into your about using used implement handle work works mean means have this that these those them they then than versus other another without within across after before make like also more most much many some such only very each every give example examples define describe important application applications approach types type keyword keywords parameters programming method methods record records collection collections internally useful enterprise limitations'.split(' '),
+);
+
+/**
+ * Plain-prose answers (most of Part 1) carry no **bold** / `code` key terms, so fill in the blanks
+ * would skip them. Marks the terms that matter instead: identifiers named in the question title,
+ * CamelCase identifiers and upper-case keywords in the text, and significant title words.
+ */
+function autoMarkTerms(paragraph, title) {
+  if (/\*\*|`/.test(paragraph)) return null;
+  const codeTerms = new Set();
+  for (const [, code] of title.matchAll(/`([^`]+)`/g)) for (const id of code.match(/[A-Za-z_][A-Za-z0-9_.]*[A-Za-z0-9_]/g) ?? []) codeTerms.add(id);
+  for (const id of paragraph.match(/\b(?:[A-Z][a-z0-9]+){2,}\w*\b|\b[A-Z]{2,}\b/g) ?? []) codeTerms.add(id);
+  const words = new Set(
+    plainInline(title.replace(/`[^`]*`/g, ' '))
+      .toLowerCase()
+      .split(/[^a-z0-9-]+/)
+      .filter((w) => w.length >= 5 && !CLOZE_STOP.has(w)),
+  );
+  const escape = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const present = [...codeTerms].filter((t) => new RegExp(`(?<![\\w.])${escape(t)}(?![\\w]|\\.\\w)`).test(paragraph));
+  const prose = [...words].filter((w) => new RegExp(`\\b${escape(w)}\\b`, 'i').test(paragraph));
+  if (present.length + prose.length < 2) return null;
+  // longest first so "FirstOrDefault" is marked before "First"
+  const alternatives = [...present.map((t) => ({ t, code: true })), ...prose.map((t) => ({ t, code: false }))].sort((a, b) => b.t.length - a.t.length);
+  // identifiers match exactly ("Count" but not the verb "count"); title words match in any case
+  const anyCase = (w) => [...w].map((c) => (/[a-z]/.test(c) ? `[${c}${c.toUpperCase()}]` : escape(c))).join('');
+  const re = new RegExp(alternatives.map(({ t, code }) => (code ? `(?<![\\w.])${escape(t)}(?![\\w]|\\.\\w)` : `\\b${anyCase(t)}\\b`)).join('|'), 'g');
+  const codeSet = new Set(present);
+  return paragraph.replace(re, (m) => (codeSet.has(m) ? `\`${m}\`` : `**${m}**`));
+}
+
+/**
+ * summary: the answer's opening idea (prefers a paragraph that does not start with a bold label;
+ * falls back to the opening list or the challenge goal), used for multiple choice and match pairs.
+ * cloze: a paragraph with at least two key terms (**bold** or `code`) for fill-in-the-blanks; for
+ * plain-prose answers the key terms are marked automatically.
+ */
+function deriveMaterial(answerMarkdown, title) {
   const paragraphs = proseParagraphs(answerMarkdown);
-  const summary = paragraphs.find((p) => !p.startsWith('**')) ?? paragraphs[0] ?? null;
-  const cloze = paragraphs.find((p) => (p.match(CLOZE_TOKEN) ?? []).length >= 2 && plainInline(p).length <= 700) ?? null;
+  const opening = paragraphs.find((p) => !p.startsWith('**')) ?? paragraphs[0] ?? null;
+  const summary = opening ? stripLeadLabel(opening) : fallbackSummary(answerMarkdown, title);
+  const fits = (p) => (p.match(CLOZE_TOKEN) ?? []).length >= 2 && plainInline(p).length <= 700;
+  let cloze = paragraphs.find(fits) ?? null;
+  if (!cloze) {
+    for (const p of paragraphs) {
+      const marked = autoMarkTerms(p, title);
+      if (marked && fits(marked)) {
+        cloze = marked;
+        break;
+      }
+    }
+  }
   return { summary, cloze };
 }
 
@@ -369,7 +473,7 @@ async function main() {
         difficulty: src?.difficulty ?? null,
         topic,
         answerMarkdown: item.answerMarkdown,
-        ...deriveMaterial(item.answerMarkdown),
+        ...deriveMaterial(item.answerMarkdown, src?.text ?? item.heading),
         sourceFile: file,
         order: order++,
       });

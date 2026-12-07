@@ -156,58 +156,58 @@ Do not wrap naturally async I/O in Task.Run; it consumes a thread without improv
 Use a DB transaction plus atomic conditional update or optimistic concurrency with rowversion. Check affected rows and report conflicts; retry only when safe. Use idempotency keys and audit records. In-memory locks do not protect multiple servers.
 
 
-## 3. LINQ and collections
-
-
-### 37. 100 simultaneous loan updates scenario
+## Practical scenario: 100 simultaneous loan updates
 Avoid read-modify-write in application memory. For a debit, use one conditional SQL update: UPDATE LoanAccount SET Balance = Balance - @Amount WHERE Id = @Id AND Balance >= @Amount; then check @@ROWCOUNT. For complex changes use rowversion/transactions, safe retries, idempotency keys, short transactions, and an audit trail. A distributed lock does not replace database consistency.
 
 
-### 38. Deferred execution
+## 3. LINQ and collections
+
+
+### 37. Deferred execution
 Many LINQ operators build a query without running it. Enumeration, ToList, or Count executes it. Repeated enumeration can repeat database work; materialize once when reuse is needed.
 
 
-### 39. First/FirstOrDefault/Single/SingleOrDefault
+### 38. First/FirstOrDefault/Single/SingleOrDefault
 First requires at least one; FirstOrDefault permits none. Single requires exactly one; SingleOrDefault permits zero or one. Single throws if multiple rows exist, so use it when uniqueness is a business invariant.
 
 
-### 40. Select vs SelectMany
+### 39. Select vs SelectMany
 Select maps each element to one result and can create nested sequences. SelectMany maps each item to a sequence and flattens those sequences.
 
 
-### 41. Enumerating IQueryable multiple times
+### 40. Enumerating IQueryable multiple times
 Each enumeration may execute SQL again and may observe different data. Materialize once if a stable reusable result is required; otherwise keep it queryable for server-side composition.
 
 
-### 42. GroupBy, Join, GroupJoin, SelectMany
+### 41. GroupBy, Join, GroupJoin, SelectMany
 GroupBy groups by key; Join is an inner join; GroupJoin associates each outer item with matching inner items; SelectMany flattens nested sequences and can shape left-join results.
 
 
-### 43. Any vs Count > 0
+### 42. Any vs Count > 0
 Any expresses existence and can stop at the first match; EF commonly translates it to EXISTS. Count may count all matches. Use Any for existence checks.
 
 
-### 44. IQueryable vs IEnumerable with EF
+### 43. IQueryable vs IEnumerable with EF
 IQueryable builds expression trees translated by EF to SQL. After materialization or conversion to IEnumerable, subsequent operations generally run in memory. Filter and project before materializing.
 
 
-### 45. ToList on IQueryable
+### 44. ToList on IQueryable
 ToList executes the query immediately, retrieves matching rows, and stores them in memory. Apply filters, projection, ordering, and paging before calling it.
 
 
-### 46. Find duplicates with LINQ
+### 45. Find duplicates with LINQ
 Group by the expected unique key and select groups with Count() > 1. For large tables, let SQL perform the grouping rather than loading every row.
 
 
-### 47. Latest record per LoanEntryId
+### 46. Latest record per LoanEntryId
 Group by LoanEntryId, order each group by CreatedDate descending and then unique Id descending, and take first. EF translation varies; SQL ROW_NUMBER() OVER (PARTITION BY LoanEntryId ORDER BY CreatedDate DESC, Id DESC) is often reliable.
 
 
-### 48. Latest three per loan
+### 47. Latest three per loan
 Order each LoanEntryId group by date and unique ID descending, then Take(3). For scale/provider compatibility, use ROW_NUMBER() partitioned by LoanEntryId and filter rn <= 3.
 
 
-### 49. Optimize LINQ queries
+### 48. Optimize LINQ queries
 Filter early, project only needed columns, page results, use AsNoTracking for read-only queries, avoid N+1 and unnecessary Include, and delay ToList until needed. Inspect generated SQL and execution plans; index filter/join columns and measure actual performance.
 
 

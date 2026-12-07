@@ -15,18 +15,18 @@ const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 export function McqItem({ item, answer, onAnswer }: QuizItemProps<Extract<QuizItem, { kind: 'mcq-excerpt' | 'mcq-question' }>>) {
   const index = useContent();
   const question = index.byId.get(item.questionId)!;
-  const options = item.optionIds.map((id) => index.byId.get(id)!).filter(Boolean);
+  const options = useMemo(() => item.optionIds.map((id) => index.byId.get(id)!).filter(Boolean), [index, item.optionIds]);
   const [selected, setSelected] = useState<string | null>(null);
   const answered = answer?.kind === 'mcq' ? answer : null;
   const chosen = answered?.choiceId ?? selected;
 
-  // Mask give-away words so the right option cannot be found by keyword matching alone.
+  // Mask give-away words so the right option cannot be found by keyword matching alone. Every
+  // excerpt hides its own question's terms, so masking itself never points at the answer.
   const masked = useMemo(() => {
     if (item.kind === 'mcq-excerpt') {
-      const terms = titleTerms(question.title);
-      return Object.fromEntries(options.map((o) => [o.id, maskTerms(excerptOf(o), terms)]));
+      return Object.fromEntries(options.map((o) => [o.id, maskTerms(excerptOf(o), titleTerms(o.title))]));
     }
-    const terms = [...new Set(options.flatMap((o) => titleTerms(o.title)))];
+    const terms = [question, ...options].flatMap((q) => titleTerms(q.title));
     return { prompt: maskTerms(excerptOf(question), terms) } as Record<string, string>;
   }, [item.kind, question, options]);
 
