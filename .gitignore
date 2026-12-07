@@ -5,3 +5,4 @@ dist
 # generated from the Markdown sources by scripts/build-content.mjs
 public/content/
 claude.md
+.claude/skills/
