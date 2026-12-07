@@ -1,0 +1,497 @@
+@import 'tailwindcss';
+
+/* Dark variant follows the app's theme attribute (set by ThemeController), not the OS directly. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* ------------------------------------------------------------------------------------------
+   Semantic tokens — light (default) and dark reading themes.
+   The sidebar is always ink-navy; only the reading area switches.
+   ------------------------------------------------------------------------------------------ */
+:root {
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-2: #f8f9fb;
+  --fg: #172033;
+  --fg-muted: #4f5a6e;
+  --fg-subtle: #6b7588;
+  --line: #e2e5eb;
+  --line-strong: #cbd1db;
+  --accent: #1f6e8c;
+  --accent-hover: #185a73;
+  --accent-fg: #ffffff;
+  --accent-tint: #e7f1f5;
+  --confident: #2e7d5b;
+  --confident-tint: #e5f2eb;
+  --revision: #9a5a00;
+  --revision-tint: #fbf0dd;
+  --difficult: #b4432f;
+  --difficult-tint: #fbe8e4;
+  --mark: #fff1b8;
+
+  --reading-size: 16.5px;
+  --reading-width: 72ch;
+}
+
+[data-theme='dark'] {
+  --bg: #0c111c;
+  --surface: #121a28;
+  --surface-2: #172031;
+  --fg: #e3e8ef;
+  --fg-muted: #a7b1c1;
+  --fg-subtle: #8792a5;
+  --line: #232d40;
+  --line-strong: #324059;
+  --accent: #6cbcd9;
+  --accent-hover: #8fcde4;
+  --accent-fg: #0c111c;
+  --accent-tint: #15303d;
+  --confident: #63c79a;
+  --confident-tint: #13302a;
+  --revision: #e6a94e;
+  --revision-tint: #362a14;
+  --difficult: #f0907d;
+  --difficult-tint: #3a1f1b;
+  --mark: #5a4a12;
+}
+
+@theme inline {
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Helvetica Neue', 'Segoe UI', system-ui,
+    sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, 'JetBrains Mono', 'Cascadia Code', Menlo, Consolas, monospace;
+
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-tint: var(--accent-tint);
+  --color-confident: var(--confident);
+  --color-confident-tint: var(--confident-tint);
+  --color-revision: var(--revision);
+  --color-revision-tint: var(--revision-tint);
+  --color-difficult: var(--difficult);
+  --color-difficult-tint: var(--difficult-tint);
+
+  /* Fixed ink-navy chrome */
+  --color-ink: #111a2b;
+  --color-ink-2: #1a2539;
+  --color-ink-3: #243149;
+  --color-ink-line: #2a3650;
+  --color-accent-soft: #7fc4dc;
+
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.05), 0 1px 3px rgb(16 24 40 / 0.04);
+  --shadow-lift: 0 2px 6px rgb(10 16 30 / 0.12), 0 12px 32px rgb(10 16 30 / 0.18);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ------------------------------------------------------------------------------------------ */
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    font-optical-sizing: auto;
+    -webkit-font-smoothing: antialiased;
+    scrollbar-gutter: stable;
+  }
+  body {
+    @apply bg-bg font-sans text-fg;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+  kbd {
+    font-family: var(--font-mono);
+  }
+}
+
+/* Size-specific tracking (Apple optics): tighter as size grows. */
+.title-display {
+  letter-spacing: -0.022em;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.title-snug {
+  letter-spacing: -0.014em;
+  line-height: 1.22;
+  text-wrap: balance;
+}
+
+/* ------------------------------------------------------------------------------------------
+   Markdown reading typography
+   ------------------------------------------------------------------------------------------ */
+.prose-dp {
+  font-size: var(--reading-size);
+  line-height: 1.7;
+  color: var(--fg);
+  max-width: var(--reading-width);
+  overflow-wrap: break-word;
+}
+.prose-dp > :first-child {
+  margin-top: 0;
+}
+.prose-dp p,
+.prose-dp ul,
+.prose-dp ol,
+.prose-dp table,
+.prose-dp blockquote,
+.prose-dp .code-block {
+  margin: 0 0 1.1em;
+}
+.prose-dp h2,
+.prose-dp h3,
+.prose-dp h4 {
+  color: var(--fg);
+  font-weight: 650;
+  scroll-margin-top: 7rem;
+}
+.prose-dp h2 {
+  font-size: 1.4em;
+  letter-spacing: -0.016em;
+  line-height: 1.25;
+  margin: 1.9em 0 0.6em;
+}
+.prose-dp h3 {
+  font-size: 1.2em;
+  letter-spacing: -0.012em;
+  line-height: 1.3;
+  margin: 1.7em 0 0.55em;
+}
+.prose-dp h4 {
+  font-size: 1.04em;
+  margin: 1.5em 0 0.45em;
+}
+.prose-dp strong {
+  font-weight: 640;
+  color: var(--fg);
+}
+.prose-dp a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+.prose-dp ul,
+.prose-dp ol {
+  padding-left: 1.35em;
+}
+.prose-dp ul {
+  list-style: disc;
+}
+.prose-dp ol {
+  list-style: decimal;
+}
+.prose-dp li {
+  margin: 0.28em 0;
+  padding-left: 0.15em;
+}
+.prose-dp li > ul,
+.prose-dp li > ol {
+  margin: 0.25em 0 0.35em;
+}
+.prose-dp li::marker {
+  color: var(--fg-subtle);
+}
+.prose-dp hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 2em 0;
+}
+.prose-dp blockquote {
+  border-left: 3px solid var(--accent);
+  background: var(--accent-tint);
+  border-radius: 0 10px 10px 0;
+  padding: 0.75em 1.1em;
+  color: var(--fg);
+}
+.prose-dp blockquote > :last-child {
+  margin-bottom: 0;
+}
+.prose-dp :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0.08em 0.36em;
+  white-space: break-spaces;
+}
+.prose-dp mark {
+  background: var(--mark);
+  color: inherit;
+  border-radius: 3px;
+}
+
+/* Tables scroll horizontally inside their wrapper — the page never does. */
+.prose-dp .table-wrap {
+  overflow-x: auto;
+  margin: 0 0 1.2em;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.prose-dp table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+  line-height: 1.5;
+  margin: 0;
+}
+.prose-dp th {
+  text-align: left;
+  font-weight: 620;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line-strong);
+}
+.prose-dp th,
+.prose-dp td {
+  padding: 0.55em 0.85em;
+  vertical-align: top;
+}
+.prose-dp tr + tr td {
+  border-top: 1px solid var(--line);
+}
+
+/* Bold-only paragraphs act as small sub-headings */
+.prose-dp .lead-para {
+  margin-top: 1.5em;
+  margin-bottom: 0.45em;
+}
+/* "Important interview points", "Interview tip", … paragraphs */
+.prose-dp .callout-lead {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin-top: 1.6em;
+  margin-bottom: 0.45em;
+  color: var(--accent);
+}
+.prose-dp .callout-lead strong {
+  color: var(--accent);
+}
+.prose-dp .callout-lead::before {
+  content: '';
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 2px;
+  background: var(--accent);
+  flex: none;
+}
+
+/* ------------------------------------------------------------------------------------------
+   Code blocks + highlight.js themes
+   ------------------------------------------------------------------------------------------ */
+[data-code-theme='midnight'] {
+  --code-bg: #0f1626;
+  --code-fg: #d6dde8;
+  --code-border: #1f2a40;
+  --code-bar: #141d30;
+  --code-muted: #8290a8;
+  --hl-comment: #7a879d;
+  --hl-keyword: #9cb7f0;
+  --hl-string: #a6d39f;
+  --hl-number: #e5b76f;
+  --hl-title: #7fc4dc;
+  --hl-type: #c8b6ef;
+  --hl-attr: #e5b76f;
+  --hl-meta: #93a0b4;
+  --hl-variable: #e9a6a0;
+}
+[data-code-theme='daylight'] {
+  --code-bg: #f6f8fa;
+  --code-fg: #1f2633;
+  --code-border: #e1e5ec;
+  --code-bar: #eef1f5;
+  --code-muted: #5f6a7d;
+  --hl-comment: #687286;
+  --hl-keyword: #1b5cba;
+  --hl-string: #276a2c;
+  --hl-number: #9a5a00;
+  --hl-title: #186682;
+  --hl-type: #73389a;
+  --hl-attr: #9a5a00;
+  --hl-meta: #5f6a7d;
+  --hl-variable: #a5321f;
+}
+
+.code-block {
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+  border-radius: 12px;
+  overflow: hidden;
+  font-size: calc(var(--reading-size) * 0.8);
+}
+.code-block .code-bar {
+  background: var(--code-bar);
+  color: var(--code-muted);
+  border-bottom: 1px solid var(--code-border);
+}
+.code-block pre {
+  margin: 0;
+  padding: 1em 1.15em;
+  overflow-x: auto;
+  color: var(--code-fg);
+  font-family: var(--font-mono);
+  line-height: 1.6;
+  tab-size: 4;
+}
+.code-block pre code {
+  font-family: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  white-space: pre;
+}
+.code-block[data-collapsed='true'] .code-scroll {
+  max-height: 22em;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--hl-comment);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-doctag,
+.hljs-section {
+  color: var(--hl-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-template-string {
+  color: var(--hl-string);
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--hl-number);
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-function .hljs-title,
+.hljs-name,
+.hljs-selector-id {
+  color: var(--hl-title);
+}
+.hljs-type,
+.hljs-built_in,
+.hljs-title.class_,
+.hljs-class .hljs-title {
+  color: var(--hl-type);
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-selector-attr,
+.hljs-selector-class,
+.hljs-property {
+  color: var(--hl-attr);
+}
+.hljs-meta,
+.hljs-meta .hljs-keyword {
+  color: var(--hl-meta);
+}
+.hljs-variable,
+.hljs-template-variable,
+.hljs-deletion,
+.hljs-tag {
+  color: var(--hl-variable);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 700;
+}
+
+/* ------------------------------------------------------------------------------------------
+   Motion (subtle; respects reduced motion)
+   ------------------------------------------------------------------------------------------ */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.toast-enter {
+  animation: toast-in 220ms var(--ease-out);
+}
+.reveal-enter {
+  animation: reveal-in 380ms var(--ease-out);
+}
+.fade-enter {
+  animation: fade-in 180ms ease-out;
+}
+.drawer-enter {
+  animation: drawer-in 260ms var(--ease-out);
+}
+.skeleton {
+  background: linear-gradient(100deg, var(--surface-2) 30%, var(--line) 50%, var(--surface-2) 70%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+  border-radius: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Native dialog backdrop */
+dialog::backdrop {
+  background: rgb(8 12 22 / 0.5);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+/* Thin scrollbars inside the dark sidebar */
+.scroll-ink {
+  scrollbar-width: thin;
+  scrollbar-color: #2f3c57 transparent;
+}
