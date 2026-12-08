@@ -1,7 +1,7 @@
 # Part 4 – Software Architecture and Design Patterns
 ## Senior .NET Developer Interview Answers
 
-Answers follow questions 128–164 in the original interview preparation guide. Examples use a loan management / banking domain and compare **legacy ASP.NET MVC 5 + EF6 + Castle Windsor** code with **modern ASP.NET Core + EF Core + built-in DI**. Clean Architecture, CQRS, DDD, modular monoliths, and microservices are listed in the guide as **preparation areas**. Present them as architectural knowledge and design reasoning unless you have used them in production.
+Answers follow questions 128–164 and the architecture styles section (398–416) in the original interview preparation guide. Examples use a loan management / banking domain and compare **legacy ASP.NET MVC 5 + EF6 + Castle Windsor** code with **modern ASP.NET Core + EF Core + built-in DI**. Clean Architecture, CQRS, DDD, modular monoliths, and microservices are listed in the guide as **preparation areas**. Present them as architectural knowledge and design reasoning unless you have used them in production.
 
 ### Topics covered
 - SOLID principles with C# examples, detecting violations, and refactoring a large controller
@@ -12,6 +12,7 @@ Answers follow questions 128–164 in the original interview preparation guide. 
 - Modular monoliths, microservices, and cross-service transactions (saga, outbox)
 - Domain-Driven Design: entities, value objects, aggregates, bounded contexts, and domain vs application services
 - Structuring a large banking application for multiple teams
+- Architecture styles and approaches: quality attributes, Hexagonal/Onion, Vertical Slice, SOA, event-driven, Event Sourcing, microkernel, serverless, API gateway/BFF, resilience patterns, service mesh, Strangler Fig, Twelve-Factor, ADRs and C4, Conway's Law, multi-tenancy
 
 ---
 
@@ -1630,6 +1631,825 @@ LoanPlatform.sln
 
 ---
 
+## 33. Architecture styles and approaches
+
+### 398. Architecture characteristics and trade-offs
+Architecture characteristics (quality attributes, the "-ilities") are the non-functional qualities a system must have, such as availability, scalability, security and auditability. They decide the architecture style, because every style improves some of them at the cost of others.
+
+**Three groups**
+- **Operational:** availability, performance, scalability, elasticity, recoverability.
+- **Structural:** maintainability, testability, extensibility, deployability.
+- **Cross-cutting:** security, auditability, compliance, data integrity, observability.
+
+**How they drive decisions**
+1. **Find them.** Some are stated ("the repayment API must handle the month-end peak"). Others come from the domain: a bank never says "auditability", but every change to a loan must be traceable.
+2. **Pick the top three.** You cannot maximize all of them. Mark Richards and Neal Ford call the result the "least worst architecture".
+3. **Make them measurable.** "Fast" is not a requirement. "p95 under 300 ms at 200 requests per second" is.
+4. **Protect them with fitness functions:** automated checks in CI, such as architecture tests (Q154), load tests and security scans.
+
+| Banking need | Characteristic | Architecture consequence |
+|---|---|---|
+| Repayments posted exactly once | Data integrity | ACID transactions, idempotency keys, fewer network hops |
+| Customer portal open 24/7 | Availability | Isolate the portal from back-office batch jobs |
+| Month-end interest accrual | Scalability (batch) | Partitioned jobs, a separately scalable worker |
+| Regulator asks "who changed this rate?" | Auditability | Audit tables, append-only history, maybe event sourcing (Q405) |
+| Weekly releases for four teams | Deployability | Module boundaries, possibly separate services |
+
+A **trade-off** is never free. Higher **availability** across services usually means **eventual consistency** (the CAP theorem during a network partition). Stronger **security** adds encryption and extra checks that cost latency. Finer-grained **deployability** adds network calls and makes integrity harder. The senior skill is to say which quality you are giving up and why the business accepts that.
+
+**Pitfalls**
+- Choosing microservices for "scalability" when the real bottleneck is one slow SQL query.
+- Leaving out implicit needs (audit, data retention) and adding them late at high cost.
+- Calling everything "high priority", which means nothing is.
+
+**Interview tip:** start every architecture answer with "the key characteristics here are X, Y and Z". For a loan platform, that is usually data integrity, auditability and maintainability, ahead of extreme scalability.
+
+---
+
+### 399. Choosing an architecture style
+The main styles are layered (n-tier), modular monolith, microkernel, event-driven, service-based, microservices and serverless. You choose by ranking the required characteristics, the domain's complexity and the team's size and operational maturity, not by fashion.
+
+| Style | Shape | Strong at | Weak at | Details |
+|---|---|---|---|---|
+| **Layered / n-tier** | UI → business → data layers, one deployment | Simplicity, familiarity, low cost | Modularity, scaling parts separately | Q155 |
+| **Modular monolith** | One deployment, modules by business capability | Integrity, simple operations, clear boundaries | Independent scaling and releases | Q156, Q158 |
+| **Microkernel (plug-in)** | Stable core plus plug-ins | Extensibility, per-client customization | Core changes, plug-in contracts | Q406 |
+| **Event-driven** | Components react to events through a broker | Decoupling, responsiveness, scale | Tracing the flow, consistency, debugging | Q404 |
+| **Service-based** | A few coarse services (often 4–12), often one shared database | A pragmatic middle step, separate deploys | Fine-grained scaling, data isolation | Q400 |
+| **Microservices** | Many small services, database per service | Team autonomy, independent scaling | Operational cost, distributed data | Q157, Q400 |
+| **Serverless** | Functions and managed services, pay per use | Spiky or event-triggered work, low operations | Long-running work, cold starts, lock-in | Q407 |
+
+Choose a **style** per system, not per company. Real systems are hybrids: a **modular monolith** for core loan servicing, **event-driven** integration for notifications and reporting, and a **serverless** function that processes uploaded bank statements. The style follows the top **architecture characteristics** (Q398).
+
+**A practical decision path**
+1. List the top characteristics and the constraints (budget, compliance, on-premises or cloud, skills).
+2. Assess the domain. A simple CRUD back office fits layered. A rich domain with several teams fits a modular monolith with DDD (Q160).
+3. Assess the organization. Microservices solve team scaling problems and need CI/CD, containers, tracing and on-call maturity (Q158, Q415).
+4. Start with the simplest style that meets the characteristics. Record the decision in an ADR (Q414).
+5. Revisit when a measured driver appears, for example one module needing ten times the throughput.
+
+**Pitfalls**
+- Copying the architecture of a big tech company with a fraction of its scale and staff.
+- Mixing up code organization (Clean, Hexagonal, Vertical Slice: Q401, Q402) with deployment style. A modular monolith can use Clean Architecture inside each module.
+
+**Senior answer:** "For a mid-size bank's loan platform I would start with a modular monolith, use events for integration with notifications and the general ledger, and keep service extraction as a later, measured option."
+
+---
+
+### 400. Monolith, distributed monolith, and microservices
+A monolith is one deployable unit. Microservices are independently deployable services that each own their data. A distributed monolith looks like microservices but must still change and deploy together, so it has the costs of both and the benefits of neither.
+
+| | Monolith (ideally modular) | Distributed monolith | Microservices |
+|---|---|---|---|
+| Deployment | One unit | Many units, released together | Independent |
+| Data | One database (schemas per module) | Shared database or shared tables | Database per service |
+| Communication | In-process calls | Long synchronous HTTP chains | Mostly asynchronous events, few sync calls |
+| Failure | The whole process | Cascading across services | Isolated, with graceful degradation |
+| Consistency | Local ACID | Broken ACID with no saga | Sagas, outbox, eventual consistency |
+| Complexity | Low | Highest | High, but it buys autonomy |
+
+**How to recognize a distributed monolith**
+- **Lockstep releases:** adding a field to a loan needs coordinated deploys of four services.
+- **Shared database:** Collections reads Servicing's tables directly.
+- **Chatty synchronous chains:** Origination → Customer → Credit Scoring → Collateral → Pricing, all in one HTTP request.
+- **Shared domain library:** a `Bank.Common.Domain` NuGet package that every service must upgrade together.
+- **No single team** can ship a feature on its own.
+
+Synchronous chains also multiply failure. If five services each have 99.9% **availability**, a request that needs all five succeeds about 99.5% of the time (0.999^5), roughly 3.6 hours of downtime a month instead of 43 minutes. This **temporal coupling** is why microservices prefer asynchronous messaging (Part 5, Q181).
+
+**How teams end up there:** they split by technical layer ("data service", "validation service") instead of business capability, split before the boundaries were understood, or kept the shared database "for now".
+
+**Ways out**
+- Merge services that always change together back into one service or module. This is a legitimate fix.
+- Give each service its own data, and replace shared tables with events or APIs (Q411).
+- Replace synchronous chains with events and locally cached copies of reference data.
+- Use contract tests and versioned contracts so services can deploy independently.
+
+**Senior answer:** "A well-structured modular monolith beats a distributed monolith every time. I would only split when each service can be released, scaled and fail on its own."
+
+**Legacy note:** splitting a legacy ASP.NET MVC application into services that all keep using the same SQL Server database is the most common route to a distributed monolith. Use the Strangler Fig approach (Q412) and move data ownership along with the code.
+
+---
+
+### 401. Hexagonal and Onion Architecture
+Hexagonal Architecture (Ports and Adapters, Alistair Cockburn, 2005) puts the application core behind ports, with adapters for UI, database and external systems. Onion Architecture (Jeffrey Palermo, 2008) arranges the same idea as rings around the domain. Clean Architecture (2012) merges both.
+
+**Hexagonal: ports and adapters**
+- **Port:** an interface owned by the core that describes a conversation with the outside world.
+- **Driving (primary) ports** are called by the outside: a use case such as `IApproveLoan`. The adapters are an API controller, a message consumer, a test.
+- **Driven (secondary) ports** are called by the core: `ILoanRepository`, `ICreditBureau`. The adapters are EF Core, an HTTP client, a fake.
+- The hexagon shape means "many sides, all equal". There is no "top" (UI) or "bottom" (database), and every external actor is just another adapter.
+
+```csharp
+// Core (Application): driven port
+public interface ICreditBureau
+{
+    Task<CreditScore> GetScoreAsync(NationalId id, CancellationToken ct);
+}
+
+// Infrastructure: adapter that translates the vendor's model
+public sealed class BureauHttpAdapter(HttpClient http) : ICreditBureau
+{
+    public async Task<CreditScore> GetScoreAsync(NationalId id, CancellationToken ct)
+    {
+        var dto = await http.GetFromJsonAsync<BureauResponse>($"scores/{id.Value}", ct);
+        return new CreditScore(dto!.Score, dto.ReportDate);   // vendor fields stop here
+    }
+}
+// Tests use FakeCreditBureau: the core cannot tell the difference
+```
+
+**Onion: rings around the domain**
+```text
+Domain model → Domain services → Application services → UI / Infrastructure / Tests
+(innermost)                                                (outermost)
+```
+Interfaces are defined in the inner rings and implemented in the outer ring. The database is outside, not at the bottom, which reverses the classic n-tier dependency (Q155).
+
+All three styles share one rule: dependencies point **inward**, and the core owns the abstractions (**Dependency Inversion**). Hexagonal talks about **ports** and adapters, Onion about rings, Clean about named layers (Entities, Use Cases, Interface Adapters, Frameworks). In a .NET solution they usually produce the same projects (Q151).
+
+| | Hexagonal | Onion | Clean |
+|---|---|---|---|
+| Focus | Inside vs outside, symmetric adapters | Domain at the centre in rings | Explicit layers plus the Dependency Rule |
+| Main vocabulary | Ports, adapters, driving/driven | Domain model, services, rings | Entities, use cases, interface adapters |
+
+**Pitfalls**
+- A port per database table, or `IRepository<T>` wrappers over EF Core that add nothing.
+- Letting vendor DTOs (`BureauResponse`) leak past the adapter. The adapter is an anti-corruption layer.
+
+**Interview tip:** say "they are the same idea with different emphasis". Then show that you know the real value: swapping the credit bureau vendor or testing loan approval without HTTP only touches an adapter.
+
+---
+
+### 402. Vertical Slice Architecture
+Vertical Slice Architecture (popularized by Jimmy Bogard) organizes code by feature: each request, such as `ApproveLoan`, is one slice containing its endpoint, validation, handler and data access. Clean Architecture organizes code by technical layer. VSA minimizes coupling between slices rather than between layers.
+
+**Idea:** "add or change a feature in one place". Every slice can choose its own approach. A simple query can use Dapper. A complex command can use a rich domain model.
+
+```csharp
+// Features/Loans/ApproveLoan.cs: the whole feature in one file or folder
+public static class ApproveLoan
+{
+    public sealed record Command(Guid LoanId, string ApprovedBy);
+
+    public static void Map(IEndpointRouteBuilder app) =>
+        app.MapPost("/loans/{id:guid}/approve", async (Guid id, ApproveRequest req, LoanDbContext db,
+            TimeProvider clock, CancellationToken ct) =>
+        {
+            var loan = await db.Loans.FindAsync([id], ct);
+            if (loan is null) return Results.NotFound();
+            loan.Approve(req.ApprovedBy, clock.GetUtcNow().UtcDateTime);   // rules still live in the domain
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        }).RequireAuthorization("LoanApprover");
+}
+```
+
+| | Clean Architecture | Vertical Slice |
+|---|---|---|
+| Organized by | Layer (Domain, Application, Infrastructure, Api) | Feature (`ApproveLoan`, `GetLoanSchedule`) |
+| A new feature touches | Several projects and folders | One folder |
+| Abstractions | Repositories and ports everywhere | Only where a slice needs them; `DbContext` used directly |
+| Shared code | Encouraged through layers | Deliberately limited; duplication accepted until a pattern is clear |
+| Risk | Ceremony and indirection for simple CRUD | Business rules duplicated across slices |
+
+Each slice is usually a **command** or **query** (CQRS, Q146), often dispatched through MediatR or plain endpoints (Q145). The main risk is an **anaemic domain**: rules copied into each handler. The fix is to push shared invariants into domain entities (Q161), as `loan.Approve()` does above.
+
+**When VSA fits:** many independent features, read-heavy back offices, teams that keep adding screens and reports. **When Clean fits better:** a rich, shared domain model with strict rules, such as interest calculation and repayment allocation, used by many entry points.
+
+**Senior answer:** they combine well. In a modular monolith (Q156), each module (Origination, Collateral) can use vertical slices for its use cases and a small, pure domain model for its invariants. Clean's dependency direction still applies: slices depend on the domain, never the reverse.
+
+**Legacy note:** feature folders are an easy first step in a legacy ASP.NET MVC application. Grouping by feature instead of `Controllers/`, `Services/` and `Repositories/` makes ownership clear before any deeper refactoring.
+
+---
+
+### 403. SOA vs microservices
+Service-Oriented Architecture (SOA) builds enterprise systems from reusable, shared services connected through central integration, often an Enterprise Service Bus with a canonical data model. Microservices are smaller, independently deployable services that own their data and use simple transports.
+
+| | SOA (classic enterprise) | Microservices |
+|---|---|---|
+| Goal | **Reuse** and integration across the enterprise | **Independent change** and team autonomy |
+| Scope | Enterprise-wide services (Customer, Account) shared by many apps | One bounded context per service (Q162) |
+| Integration | **ESB** with routing, transformation and orchestration inside the bus | "Smart endpoints, dumb pipes": HTTP, gRPC, a simple broker |
+| Contracts | SOAP/WSDL, WS-* standards, a canonical data model | REST/JSON, gRPC, events; each context owns its model |
+| Data | Services often share large databases | Database per service |
+| Governance | Central architecture team and standards | Decentralized within guardrails |
+| Deployment | Often large and coordinated | Independent, automated CI/CD |
+
+The **ESB** is the defining difference. In SOA, business logic often moves into the bus (routing rules, transformations), so one central team becomes a bottleneck. Microservices keep logic in the services and keep the pipes simple. A **canonical data model** ("one Customer schema for the bank") sounds tidy but couples every system to the same changes. Microservices accept different models per context and translate at the edges.
+
+**Banking reality**
+- Many banks still run an ESB or integration layer in front of the core banking system (IBM, MuleSoft, Microsoft BizTalk Server). A new loan platform often calls core banking through it.
+- Microsoft points BizTalk users to **Azure Integration Services** (Logic Apps, Service Bus, API Management, Event Grid).
+- Wrap the ESB or SOAP endpoint in an **anti-corruption adapter** (Q401, Part 5, Q194) so its contracts do not leak into your domain.
+
+```csharp
+// Legacy SOAP service behind a port: the domain never sees the WSDL types
+public sealed class CoreBankingSoapAdapter(CoreBankingServiceClient soap) : ICoreBanking
+{
+    public async Task<PostingResult> CreditAsync(AccountNo acc, Money amount, string reference)
+    {
+        var r = await soap.PostCreditAsync(new PostCreditRequest
+            { Account = acc.Value, Amount = amount.Amount, Currency = amount.Currency, Ref = reference });
+        return r.Status == "00" ? PostingResult.Ok(r.TxnId) : PostingResult.Failed(r.Status);
+    }
+}
+```
+(`CoreBankingServiceClient` stands for a proxy generated by `dotnet-svcutil`.)
+
+**What SOA got right:** service contracts, business-aligned services, reuse of genuinely shared capabilities. Microservices keep those ideas and drop the central bus and shared data.
+
+**Pitfalls**
+- Calling a set of web services around one shared database "microservices".
+- Rebuilding an ESB as a "smart" API gateway full of business rules (Q408).
+
+**Interview tip:** describe microservices as "SOA done with bounded contexts, owned data and dumb pipes". Show respect for existing SOA estates: in banks you will integrate with them for years.
+
+---
+
+### 404. Event-driven architecture
+In event-driven architecture, components communicate by publishing facts that have happened, such as `LoanApproved`, to a broker, and other components react asynchronously. In choreography each service reacts to events on its own. In orchestration a central coordinator sends commands and tracks the workflow.
+
+**Kinds of events (Martin Fowler's categories)**
+- **Event notification:** "`LoanApproved`, id 42". Consumers call back for details if they need them.
+- **Event-carried state transfer:** the event carries the data (amount, customer, schedule), so consumers keep a local copy and need no call back.
+- **Event sourcing:** events are the system of record (Q405).
+
+Domain events stay inside a module or service. **Integration events** cross boundaries and are versioned public contracts. Publish them reliably with the **Outbox** (Part 5, Q189), and make consumers idempotent because delivery is at least once (Part 5, Q188).
+
+**Choreography vs orchestration**
+```text
+Choreography:  Loan --LoanApproved--> Collateral --CollateralPledged--> Disbursement --LoanDisbursed--> Notifications
+Orchestration: DisbursementSaga --PledgeCollateral--> Collateral
+               DisbursementSaga --CreditAccount-->    CoreBankingAdapter   (each replies; the saga stores state)
+```
+
+| | Choreography | Orchestration |
+|---|---|---|
+| Control | Distributed; each service knows its own reaction | Central process manager or state machine |
+| Coupling | Loose; the publisher does not know its consumers | The orchestrator knows every participant |
+| Visibility | The flow is implicit and spread across services | One place answers "where is disbursement 42?" |
+| Failure handling | Every service handles compensation itself | Central timeouts and compensations |
+| Best for | Simple fan-out: notifications, audit, reporting | Multi-step money flows with compensation |
+
+**Choreography** suits side effects. When `RepaymentPosted` is published, Notifications sends an SMS, Reporting updates its read model and Collections closes an overdue case, and none of them needs the others. **Orchestration** suits flows where order, timeouts and compensation matter, such as disbursement (Q159, Part 5, Q192). Most systems use both.
+
+**Where EDA helps:** decoupling slow or unreliable consumers, absorbing peaks (month-end repayment files queue up instead of failing), and building audit trails and read models.
+
+**Pitfalls**
+- **Event spaghetti:** long choreographed chains that nobody can follow. Add correlation IDs, distributed tracing (OpenTelemetry) and an event catalogue.
+- Using events for request/response questions, such as "is this customer eligible?". That is a query and belongs in a synchronous call (Part 5, Q181).
+- Treating eventual consistency as a technical detail. The business must accept that the portal can show "pending" for a few seconds.
+
+**Senior answer:** "I use choreography for notifications and projections, and an orchestrated saga with persisted state for anything that moves money."
+
+---
+
+### 405. Event Sourcing
+Event Sourcing stores every change to an aggregate as an immutable, append-only sequence of domain events and rebuilds current state by replaying them. It pairs naturally with CQRS because an event stream is a poor query model, so projections build the read side.
+
+Instead of `UPDATE Loans SET Outstanding = ...`, the write side appends `RepaymentPosted` to the loan's **event stream**. The stream is the **source of truth**; balances and statuses are derived. Each append checks the **expected stream version**, which gives optimistic concurrency per aggregate (Q161).
+
+```csharp
+public sealed class LoanAccount
+{
+    private readonly List<object> _pending = [];
+    public Guid Id { get; private set; }
+    public decimal Outstanding { get; private set; }
+    public int Version { get; private set; }
+
+    public static LoanAccount Rehydrate(IEnumerable<object> history)
+    {
+        var loan = new LoanAccount();
+        foreach (var e in history) { loan.Apply(e); loan.Version++; }
+        return loan;
+    }
+
+    public void PostRepayment(decimal amount, DateOnly paidOn)
+    {
+        if (amount <= 0) throw new DomainException("Repayment must be positive.");
+        Raise(new RepaymentPosted(Id, amount, paidOn));
+    }
+
+    private void Raise(object e) { Apply(e); _pending.Add(e); }
+    private void Apply(object e)
+    {
+        switch (e)
+        {
+            case LoanDisbursed d: Id = d.LoanId; Outstanding = d.Principal; break;
+            case RepaymentPosted r: Outstanding -= r.Amount; break;
+        }
+    }
+}
+// store.AppendAsync($"loan-{id}", expectedVersion: loan.Version, pendingEvents)
+```
+
+**Key mechanics**
+- **Projections:** subscribers that turn events into read models (loan summary table, arrears report, GL postings). Inline projections update in the same transaction; async ones are eventually consistent. A new report can be built by **replaying history from the start**, with no data migration. This is why it combines with CQRS (Q146, level 3).
+- **Snapshots:** periodically save the derived state (for example every 200 events) so a 20-year mortgage with daily accrual events loads as snapshot + recent events. A snapshot is a cache, never the source of truth.
+- **Event versioning:** stored events are never edited. Add optional fields with defaults, use **upcasters** that convert `RepaymentPostedV1` to V2 on read, or introduce a new event type. Mistakes are fixed with compensating events such as `RepaymentReversed`.
+- **Tooling:** Marten (PostgreSQL), EventStoreDB (now KurrentDB), or a SQL Server table with a unique `(StreamId, Version)` key.
+
+**Why it fits ledgers:** an accounting ledger is already event-sourced. Journal entries are appended, never updated, and balances are derived. You get a complete audit trail, temporal queries ("outstanding balance on 31 March as known on 2 April"), and the ability to replay events to diagnose an interest calculation bug.
+
+**Pitfalls**
+- Events are a permanent contract; poor event design is expensive to undo.
+- Read models lag, so the UI must handle "saved but not yet visible".
+- Right-to-erasure conflicts with immutability (crypto-shredding of personal data is the usual answer).
+- Querying across aggregates needs projections; ad hoc SQL on the event table is painful.
+
+**Senior answer:** "I would use Event Sourcing for the ledger or repayment posting core, where history is the business. For most of a loan system, state tables plus history tables (Part 6, Q203) and outbox events (Part 5, Q189) give most of the audit benefit at a fraction of the complexity."
+
+---
+
+### 406. Microkernel (plug-in) architecture
+The microkernel architecture has a small, stable core system that provides shared services and a plug-in contract, while optional features live in separate plug-in modules discovered at startup or runtime, so new behaviour is added without changing the core.
+
+**Parts**
+- **Core system:** the minimum to run (loan lifecycle, persistence, security, workflow).
+- **Plug-in contract:** interfaces and DTOs in their own assembly, versioned like a public API.
+- **Registry:** how the core finds plug-ins (DI registration, configuration, a plug-in folder).
+- **Plug-ins:** independent modules that implement the contract.
+
+**Banking uses:** interest calculation methods (flat, reducing balance, EMI), loan product rules, central-bank regulatory report plug-ins, payment channel adapters, and credit scoring providers. It is common in a packaged LMS sold to several banks: each client gets its own plug-ins instead of a forked codebase.
+
+```csharp
+public interface IInterestCalculator
+{
+    IReadOnlyList<Installment> BuildSchedule(LoanTerms terms);
+}
+
+// Compile-time plug-ins with .NET 8 keyed services
+builder.Services.AddKeyedSingleton<IInterestCalculator, FlatInterestCalculator>("FLAT");
+builder.Services.AddKeyedSingleton<IInterestCalculator, ReducingBalanceCalculator>("REDUCING");
+
+public sealed class ScheduleService(IServiceProvider sp)
+{
+    public IReadOnlyList<Installment> Build(LoanProduct p, LoanTerms t) =>
+        sp.GetRequiredKeyedService<IInterestCalculator>(p.InterestMethod).BuildSchedule(t);
+}
+
+// Runtime plug-ins: load report DLLs from a folder
+foreach (var path in Directory.GetFiles(pluginDir, "*.Reports.dll"))
+{
+    var asm = new PluginLoadContext(path).LoadFromAssemblyPath(path); // AssemblyLoadContext + AssemblyDependencyResolver
+    foreach (var t in asm.GetTypes().Where(t => typeof(IReportPlugin).IsAssignableFrom(t) && !t.IsAbstract))
+        builder.Services.AddSingleton(typeof(IReportPlugin), t);
+}
+```
+
+The main design work is the **plug-in contract**. It must stay small and stable. The contract assembly must be loaded once, in the default context. If each `AssemblyLoadContext` loads its own copy, the plug-in's `IReportPlugin` is a different type and the cast fails.
+
+**Pitfalls**
+- **No sandbox:** .NET Core has no Code Access Security or AppDomains, so a plug-in runs with full trust. Load only signed, reviewed assemblies.
+- Dependency version conflicts between plug-ins; unloading needs collectible contexts and is fragile.
+- Calculation plug-ins in banking need the same change control and regression tests as core code.
+
+**Trade-offs:** most "pluggable" requirements are met by the Strategy pattern (Q141) behind Open/Closed design (Q130), plus product configuration in the database. Choose runtime assembly loading only when plug-ins are built or released independently of the core, for example by a client's own team.
+
+**Legacy note:** .NET Framework apps used MEF (`System.ComponentModel.Composition`) and AppDomains for isolation. In modern .NET use DI, `AssemblyLoadContext`, or `System.Composition`.
+
+---
+
+### 407. Serverless architecture
+Serverless means running code as event-triggered functions or managed services where the provider runs the servers, scales automatically (often to zero) and bills per execution. It suits spiky, short, event-driven work and suits steady high load or long, latency-critical requests poorly.
+
+**Azure Functions basics:** a function has one **trigger** (HTTP, Timer, Service Bus, Queue, Blob, Event Grid) and optional input and output **bindings**. Use the **isolated worker model** for .NET; support for the in-process model ended in November 2026.
+
+```csharp
+public sealed class OverdueReminders(IReminderService reminders)
+{
+    [Function("OverdueReminders")]
+    public Task Run([TimerTrigger("0 0 6 * * *")] TimerInfo timer, CancellationToken ct) =>
+        reminders.SendDueRemindersAsync(ct);   // daily at 06:00 UTC
+}
+```
+
+| Plan | Scale to zero | Cold start | Notes |
+|---|---|---|---|
+| Consumption | Yes | Yes | Default timeout 5 min, max 10 min |
+| Flex Consumption | Yes | Reduced with always-ready instances | VNet support, per-instance memory choice |
+| Premium | No | Pre-warmed instances | Higher fixed cost |
+| Dedicated (App Service) | No | No | Pay for the plan |
+
+**Cold starts:** after idle time, the first request waits while an instance starts and loads your app, often seconds for .NET. Mitigate with pre-warmed or always-ready instances, a small package, and light startup code. AWS Lambda offers provisioned concurrency and SnapStart for .NET.
+
+**Durable Functions** add stateful workflows: an orchestrator calls activities, waits for external events and sets timers. The orchestrator replays its history (event sourcing, Q405), so it must be **deterministic**: use `context.CurrentUtcDateTime`, never `DateTime.UtcNow`, and do no I/O directly. Patterns include chaining, fan-out/fan-in, and human approval with a timeout, for example a loan approval that escalates after three days.
+
+**Cost model:** Consumption bills per execution and memory-time (GB-seconds), with a monthly free grant. That is very cheap for low or bursty volume. At constant load, an App Service plan or containers is usually cheaper and more predictable. Also count storage transactions, networking and Application Insights.
+
+Queue and Service Bus triggers deliver **at least once** and retry on failure, and a restarted host can rerun a function. So any function that touches money must be **idempotent** (Part 6, Q227).
+
+**Good fit:** overdue reminders (Part 6, Q225), OCR of KYC documents on blob upload, payment gateway webhooks, notification consumers.
+
+**Poor fit**
+- The core repayment-posting API with steady traffic and strict p99 latency.
+- End-of-day interest accrual for millions of loans in one run (use a worker service or Durable fan-out).
+- Heavy SQL Server use: rapid scale-out can exhaust connections.
+- Banks that require on-premises hosting, or teams that need easy local debugging.
+
+**Interview tip:** say "serverless for the edges, not the core". It shows judgement.
+
+---
+
+### 408. API gateway and Backend for Frontend
+An API gateway is a single entry point in front of backend services that routes requests and handles edge concerns such as authentication, rate limiting and TLS. A Backend for Frontend (BFF) is a separate backend per client type, shaped for that one client.
+
+**Gateway responsibilities:** routing and path rewriting, TLS termination, JWT validation, rate limiting and quotas (Part 5, Q173), IP allow-lists, request size limits, caching, correlation IDs, and API versioning. Keep **business logic out of the gateway**; it belongs in services.
+
+| Option | Type | Good for |
+|---|---|---|
+| Azure API Management | Managed service with XML policies, products, subscription keys, developer portal | Partner and open banking APIs, external consumers, analytics |
+| YARP | .NET reverse-proxy library hosted in ASP.NET Core | Code-level control, internal gateway, Strangler Fig (Part 11, Exercise 2) |
+| Azure Application Gateway / Front Door | L7 load balancer + WAF | Edge protection, not API management |
+| Ocelot, Kong, AWS API Gateway | Other gateways | Existing estates |
+
+```csharp
+builder.Services.AddReverseProxy()
+    .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
+app.UseAuthentication(); app.UseAuthorization(); app.UseRateLimiter();
+app.MapReverseProxy();
+```
+```json
+{
+  "ReverseProxy": {
+    "Routes": {
+      "loans": {
+        "ClusterId": "servicing",
+        "AuthorizationPolicy": "BranchStaff",
+        "Match": { "Path": "/api/loans/{**catch-all}" }
+      }
+    },
+    "Clusters": {
+      "servicing": {
+        "Destinations": { "d1": { "Address": "https://servicing.internal/" } }
+      }
+    }
+  }
+}
+```
+
+The difference is scope. A general **API gateway** serves all clients with generic edge concerns. A **Backend for Frontend** serves one client experience and may combine several downstream calls into one response, for example a mobile "my loan" screen that needs balance, next installment and collateral status in one round trip.
+
+**Why BFF**
+- The mobile app, the branch staff portal and partner APIs need different data shapes, authentication flows and release cycles.
+- The front-end team owns its BFF and changes it without negotiating a shared API.
+- **Security BFF:** the BFF keeps OAuth tokens on the server and gives the SPA an HTTP-only cookie, so no token is exposed to JavaScript (Part 12, Q362; Duende.BFF implements this).
+
+**Pitfalls**
+- The gateway becomes a bottleneck or single point of failure: run several instances and monitor latency.
+- Business rules creep into the gateway or get duplicated across BFFs.
+- Every hop adds latency, and retries at the gateway plus the service multiply load (Q409).
+
+**Senior answer:** "For a modular monolith, a WAF plus the app's own middleware is often enough. I add Azure API Management when we publish APIs to partners, YARP when I need a programmable internal proxy, and a BFF per channel only when the channels really diverge."
+
+---
+
+### 409. Resilience patterns
+Resilience patterns stop one failing dependency from taking a service down: retry handles transient faults, timeout bounds waiting, circuit breaker fails fast while a dependency is unhealthy, bulkhead isolates resources, and fallback returns a degraded but safe result.
+
+| Pattern | Problem solved | Banking example |
+|---|---|---|
+| **Retry** (backoff + jitter) | Short network blips, 503, 429 | Re-query the credit bureau score |
+| **Timeout** | Slow calls holding threads and connections | 3 s per attempt to core banking |
+| **Circuit breaker** | Hammering a dependency that is down | Stop calling the SMS gateway for 30 s |
+| **Bulkhead** | One slow dependency exhausting shared capacity | At most 20 concurrent bureau calls |
+| **Fallback** | No answer available | Route the application to manual review |
+
+A **circuit breaker** has three states. **Closed** passes calls and counts failures. **Open** rejects calls immediately for the break duration. **Half-open** lets a trial call through to decide whether to close again.
+
+In .NET 8+ use **Polly v8** `ResiliencePipeline`s. `Microsoft.Extensions.Http.Resilience` adds them to `HttpClient`: `AddStandardResilienceHandler()` chains rate limiter, total timeout, retry, circuit breaker and attempt timeout with sensible defaults (HTTP examples: Part 5, Q174 and Q175). For non-HTTP calls, register a named pipeline:
+
+```csharp
+builder.Services.AddResiliencePipeline<string, ScoreResult>("credit-bureau", b => b
+    .AddFallback(new FallbackStrategyOptions<ScoreResult>
+    {
+        ShouldHandle = new PredicateBuilder<ScoreResult>()
+            .Handle<BrokenCircuitException>().Handle<TimeoutRejectedException>().Handle<HttpRequestException>(),
+        FallbackAction = _ => Outcome.FromResultAsValueTask(ScoreResult.ManualReview)
+    })
+    .AddConcurrencyLimiter(permitLimit: 20, queueLimit: 10)   // bulkhead, Polly.RateLimiting
+    .AddTimeout(TimeSpan.FromSeconds(10))                     // total
+    .AddRetry(new RetryStrategyOptions<ScoreResult>
+        { MaxRetryAttempts = 2, BackoffType = DelayBackoffType.Exponential, UseJitter = true })
+    .AddCircuitBreaker(new CircuitBreakerStrategyOptions<ScoreResult>
+        { FailureRatio = 0.5, MinimumThroughput = 10, BreakDuration = TimeSpan.FromSeconds(30) })
+    .AddTimeout(TimeSpan.FromSeconds(3)));                    // per attempt
+
+// usage: provider.GetPipeline<ScoreResult>("credit-bureau").ExecuteAsync(ct => client.GetScoreAsync(id, ct), ct)
+```
+
+Order matters: the first strategy added is the outermost. Fallback wraps everything, the total timeout caps all retries, and the per-attempt timeout sits innermost.
+
+**Idempotency is the precondition for retry.** A timed-out `POST /disbursements` may already have credited the customer. Retry only idempotent operations or requests carrying an **idempotency key** (Part 5, Q167 and Q176). Otherwise mark the transaction as unknown and run a status enquiry (Part 5, Q194). `DisableForUnsafeHttpMethods()` turns off automatic retries for POST, PUT, PATCH and DELETE.
+
+**Pitfalls**
+- Retrying at every layer (gateway, mesh, service, client): three retries at three layers turns one failure into 27 calls.
+- A fallback that hides data problems, such as a cached balance shown as current. Fallbacks must be safe for the business.
+- Breakers without alerts. An open circuit to core banking is an incident, not a log line.
+
+**Legacy note:** Polly v7 used `Policy.Handle<...>().WaitAndRetryAsync(...)` and `PolicyWrap`. The v8 API is different, so migrate deliberately.
+
+---
+
+### 410. Service mesh and sidecar
+A service mesh is an infrastructure layer that manages service-to-service traffic, adding mTLS, retries, traffic shifting and telemetry without code changes. It usually relies on the sidecar pattern: a helper proxy container deployed next to each service instance.
+
+The **sidecar pattern** puts a helper process in the same pod as the application, sharing its network and lifecycle. Examples are an Envoy proxy, a log shipper, or the Dapr runtime. A mesh has a **data plane** (the proxies that carry traffic) and a **control plane** that configures them and issues certificates.
+
+**What a mesh provides**
+- **mTLS everywhere:** each service gets a workload identity and certificate, rotated automatically. This supports zero-trust and "encryption in transit" requirements from regulators.
+- **Traffic management:** canary releases (5% of traffic to `repayments-v2`), retries, timeouts, fault injection.
+- **Observability:** request rates, errors and latency per service pair. Apps still have to propagate trace headers (OpenTelemetry).
+- **Policy:** "only the Collections service may call the Customer service".
+
+Products: **Istio** (Envoy sidecars, plus a sidecar-less ambient mode), **Linkerd**, and the Istio-based add-on for AKS.
+
+```yaml
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: lending
+spec:
+  mtls:
+    mode: STRICT
+```
+
+**Dapr** is also a sidecar, but it targets application concerns rather than network ones. The app calls its local sidecar over HTTP or gRPC for **building blocks**: service invocation (with mTLS), pub/sub, state stores, bindings, secrets, workflows and actors. Swapping RabbitMQ for Azure Service Bus becomes a component configuration change. Azure Container Apps has Dapr built in.
+
+| | Service mesh | Dapr | In-process libraries |
+|---|---|---|---|
+| Layer | Network (L4/L7) | Application APIs | Application code |
+| Code changes | None | Calls the Dapr API or SDK | Polly, OpenTelemetry, MassTransit |
+| Typical host | Kubernetes | Kubernetes, Container Apps | Anywhere |
+
+**When it is overkill**
+- A monolith or modular monolith (Q156), or a handful of services on App Service.
+- No Kubernetes and platform skills on the team: a mesh is another distributed system to upgrade and debug.
+- Every pod pays CPU and memory for its proxy, and every hop adds latency.
+
+**Pitfalls:** retries configured in both the mesh and Polly multiply load (Q409). Teams also assume the mesh handles business idempotency; it does not.
+
+**Senior answer:** "With 20+ services on Kubernetes and a regulatory need for mTLS and per-service policy, a mesh pays for itself. Below that, TLS, managed identities, Polly and OpenTelemetry in the app give most of the value with far less operational cost."
+
+---
+
+### 411. Service boundaries and data ownership
+Decompose by business capability and bounded context, not by technical layer or by entity: each service owns one capability end to end, is the only writer of its data (database per service), and shares that data only through APIs or events.
+
+**Heuristics for finding boundaries**
+- **Business capabilities:** what the bank *does* (originate loans, value collateral, service repayments, collect arrears, notify customers). These change slowly, unlike org charts or screens.
+- **Bounded contexts (Q162):** where the meaning of "Loan" changes, a boundary probably belongs.
+- **Transactional boundaries:** data that must change atomically (installments, balance and GL posting for one repayment) belongs in one service. If a split needs a distributed transaction for a core use case, the split is wrong.
+- **Change cadence and team ownership:** things that change together and are owned by one team stay together (Q415).
+- **Different non-functional needs:** a public payment API with month-end peaks vs a back-office approval workflow (Q158).
+
+**Wrong-boundary smells:** entity services (`CustomerService`, `LoanService`) that every flow calls; **chatty** synchronous chains (Origination → Customer → Collateral → Scoring for one screen); services that must deploy together; two services writing the same table. That is a distributed monolith (Q400).
+
+Data ownership is the hardest rule. With **database per service**, only the owning service reads or writes its tables, so it can change its schema freely. Other services keep a **local read model** built from integration events, or call the owner's API. A **shared database** couples every service to one schema and one release train.
+
+| Option | Coupling | When |
+|---|---|---|
+| Database per service | Lowest | Independent teams and scaling |
+| Schema per service, same server | Low, if no cross-schema joins | Modular monolith, early extraction (Q156) |
+| Shared tables | High | Never as a target, only during migration |
+
+**Getting data you do not own**
+- **Events + local copy:** Servicing subscribes to `LoanApproved` and stores the fields it needs. Published via an outbox (Part 5, Q189), eventually consistent (Part 5, Q190).
+- **API composition:** a gateway or BFF calls two services for one screen (Q408). Fine for low volume, adds latency and failure points.
+- **Reporting:** portfolio and regulatory reports come from a warehouse or reporting store fed by events or CDC, never from cross-service joins (Part 13, Q388).
+- **Cross-service workflows:** a saga, not a distributed transaction (Part 5, Q192).
+
+**Pitfalls**
+- Splitting by entity instead of capability.
+- Splitting before the domain is understood. Moving code between modules is cheap; moving data between services is not.
+- Many tiny services per small team: operational cost without autonomy.
+
+**Senior answer:** "I find boundaries in a modular monolith first: separate schemas, no cross-module joins, events between modules. When a module has a real driver to leave, such as scaling or team autonomy, its data ownership is already clean, so extraction is mostly deployment work."
+
+---
+
+### 412. Strangler Fig pattern
+The Strangler Fig pattern (named by Martin Fowler) replaces a legacy system gradually: a facade in front of it routes each migrated capability to new code and everything else to the old system, until the legacy system handles nothing and can be retired.
+
+The alternative, a **big-bang rewrite**, freezes features for months and loses undocumented business rules (interest rounding, penalty edge cases). Strangling keeps the system live and makes every step **reversible**.
+
+**Applying it to a legacy MVC 5 loan system** (full exercise in Part 11, Exercise 2; framework migration details in Part 2, Q84)
+1. **Put a facade in front:** a new ASP.NET Core app with **YARP** proxies every request to the MVC 5 app. Users see no change.
+2. **Pick a slice:** a capability with clear value and few dependencies, such as collateral valuation or reports. Add characterization tests for its current behaviour.
+3. **Build it in the new app**, behind an **anti-corruption layer** so the legacy model does not leak into new code.
+4. **Route that path to the new code**, with a feature flag or canary branches. Rollback is a routing change.
+5. **Retire** the legacy code for that slice. Repeat. Remove the proxy at the end.
+
+```json
+"ReverseProxy": {
+  "Routes": {
+    "legacy-fallback": {
+      "ClusterId": "legacyMvc",
+      "Match": { "Path": "{**catch-all}" },
+      "Order": 1000
+    }
+  },
+  "Clusters": {
+    "legacyMvc": {
+      "Destinations": { "mvc5": { "Address": "https://loans-legacy.internal/" } }
+    }
+  }
+}
+```
+Migrated controllers (for example `/collateral/*`) are mapped normally. The catch-all route has a high `Order`, so it only matches what the new app does not handle yet. `Microsoft.AspNetCore.SystemWebAdapters` can share authentication and session between the two apps.
+
+The **anti-corruption layer** translates the legacy model into the new domain model, so codes like `STS = 'A3'` or a 150-column `tbl_Loan` stay inside one adapter. During transition both apps often share the database, so schema changes must follow **expand/contract** (Part 7, Q264).
+
+```csharp
+public sealed class LegacyLoanAdapter(LegacyDbContext db) : ILoanStatusReader
+{
+    public async Task<LoanStatus> GetStatusAsync(LoanId id, CancellationToken ct)
+    {
+        var row = await db.TblLoan.AsNoTracking()
+            .SingleAsync(l => l.LoanNo == id.Value, ct);
+        return row.Sts switch
+        {
+            "A1" or "A3" => LoanStatus.Active,
+            "C"          => LoanStatus.Closed,
+            "W"          => LoanStatus.WrittenOff,
+            _ => throw new UnknownLegacyStatusException(row.Sts)
+        };
+    }
+}
+```
+
+**Pitfalls**
+- Never finishing: two systems run forever. Agree a retirement plan per slice.
+- Migrating a slice with heavy shared state first (core repayment posting) instead of an edge capability.
+- Changing backend, UI and data model at once. Change one dimension per step.
+
+**Interview tip:** describe the facade, the first slice and how you would roll back. That shows you have thought about risk, not only target state.
+
+---
+
+### 413. Twelve-Factor and cloud-native
+The Twelve-Factor App, published by Heroku engineers in 2011, is a set of rules for building services that run well on cloud platforms: config in the environment, stateless processes, logs as event streams, fast disposability. Cloud-native extends this to containers, orchestration and automation.
+
+**The factors mapped to ASP.NET Core**
+| Factor | Rule | ASP.NET Core practice |
+|---|---|---|
+| I Codebase | One repo, many deploys | One pipeline per deployable |
+| II Dependencies | Declare explicitly | NuGet `PackageReference`, lock files, no GAC |
+| III Config | In the environment | `IConfiguration`, env vars, Key Vault, Options pattern (Part 2, Q74) |
+| IV Backing services | Attached resources | SQL Server, Redis, RabbitMQ via connection strings |
+| V Build, release, run | Separate stages | Build one image once, promote it with per-environment config |
+| VI Processes | Stateless | No in-memory session; distributed cache, data in SQL |
+| VII Port binding | Self-contained | Kestrel listens on a port, no IIS required |
+| VIII Concurrency | Scale out | More instances or pods, not bigger servers |
+| IX Disposability | Fast start, graceful stop | `IHostApplicationLifetime`, cancellation tokens |
+| X Dev/prod parity | Keep them similar | Docker, Testcontainers |
+| XI Logs | Event streams | `ILogger` to stdout, collected centrally (Part 2, Q83) |
+| XII Admin processes | One-off tasks | Migrations as a separate job (Part 8, Q295) |
+
+**Disposability** matters for money. On `SIGTERM`, the host stops accepting requests and waits `HostOptions.ShutdownTimeout` (30 seconds by default since .NET 6) for in-flight work. A `BackgroundService` posting repayments must honour its `stoppingToken` and keep each batch idempotent, so a killed pod never leaves half a posting (Part 2, Q82).
+
+**Health checks** tell the orchestrator what to do with an instance:
+```csharp
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<LoansDbContext>(tags: ["ready"]);
+
+app.MapHealthChecks("/health/live", new() { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new() { Predicate = c => c.Tags.Contains("ready") });
+```
+Liveness says "the process works; do not restart me". Readiness says "my dependencies work; send me traffic". Never put the database in liveness, or a database blip restarts every pod.
+
+**Cloud-native**, in the CNCF definition, means systems built for dynamic environments: **containers**, **orchestration** (Kubernetes, Azure Container Apps), microservices where justified, immutable infrastructure, declarative configuration, and strong observability (OpenTelemetry). It describes how software is built and run, not where it is hosted.
+
+**Legacy note:** a typical MVC 5 app breaks several factors: `web.config` transforms per environment (III, V), in-process session and IIS affinity (VI), log files on local disk (XI), and manual SQL scripts run on deployment day (XII). Fixing these is worth doing even if the app stays on IIS.
+
+**Trade-offs:** strict statelessness and external config add infrastructure (Redis, Key Vault). For a single internal app on two IIS servers, apply the factors that pay off (config, logs, stateless) without moving to Kubernetes.
+
+---
+
+### 414. ADRs and the C4 model
+An Architecture Decision Record (ADR) is a short, versioned document capturing one significant decision: its context, the decision, and its consequences. The C4 model (Simon Brown) documents the architecture as four zoom levels: Context, Containers, Components and Code.
+
+**Why ADRs:** a year later, nobody remembers why repayments are posted through a queue or why the bank chose a modular monolith. Without the reasoning, people repeat old debates or undo decisions without knowing the constraints. ADRs record **why**, not only **what**.
+
+**ADR practice**
+- One decision per file, numbered, kept in the repo (`docs/adr/0007-...md`) and reviewed in pull requests: **docs as code**.
+- **Immutable once accepted.** To change a decision, write a new ADR that **supersedes** the old one.
+- Write ADRs for decisions that are expensive to reverse: architecture style, database, messaging, auth, tenancy model. Not for library choices with no lasting impact.
+- Format popularised by Michael Nygard: Title, Status, Context, Decision, Consequences.
+
+```text
+ADR-0007: Post repayments asynchronously through a queue
+Status: Accepted (2026-03-14)
+Context: Month-end repayment files (80k rows) time out the HTTP API
+  and block branch users. Posting must be idempotent and auditable.
+Decision: The API validates and stores the file, then publishes
+  RepaymentBatchReceived. A worker posts rows idempotently by
+  PaymentReference, using the outbox for events.
+Consequences: + no timeouts, retryable, scalable workers.
+  - Status is eventually consistent; UI needs a progress view.
+  - Adds RabbitMQ to operate and monitor.
+Alternatives: bigger timeouts (rejected), stored procedure batch job.
+```
+
+**The C4 model** gives each audience the right level of detail:
+| Level | Shows | Audience |
+|---|---|---|
+| 1 System Context | The loan platform, its users (branch staff, customers) and external systems (core banking, credit bureau, SMS gateway) | Everyone, including business |
+| 2 Containers | Deployable units: web app, API, worker, SQL Server, RabbitMQ, and how they talk | Architects, developers, ops |
+| 3 Components | Major parts inside one container: Origination module, Servicing module, core banking adapter | Developers |
+| 4 Code | Classes and tables | Rarely drawn; generate from code if needed |
+
+C4 is notation-independent: what matters is that every box has a **name, type and responsibility** and every arrow says **what** is sent and **how** (`HTTPS/JSON`, `AMQP`). Supporting views include a **deployment diagram** and a **dynamic diagram** for key flows such as loan approval. Tools: Structurizr (diagrams as code), PlantUML C4, Mermaid.
+
+**Pitfalls**
+- Diagrams in a wiki that drift from reality. Keep them in the repo, small, and update them with the change.
+- Level 4 diagrams for everything: expensive and outdated in weeks.
+- ADRs written after the fact to justify a decision already made.
+
+**Interview tip:** in a legacy team without documentation, start with one Context diagram, one Container diagram and ADRs for new decisions only. That is cheap and immediately useful for onboarding and audits.
+
+---
+
+### 415. Conway's Law
+Conway's Law (Melvin Conway, 1968) states that organisations design systems that mirror their own communication structure, so team boundaries tend to become system boundaries, whether or not those boundaries suit the domain.
+
+**How it shows up in banking software**
+- A UI team, a backend team and a DBA team produce a **layered system** where every feature needs three teams and a shared database that nobody can change safely.
+- Two teams editing one legacy MVC solution and one EDMX model produce constant merge conflicts and a shared release train, even if the code is "modular".
+- A separate integration team owns all core banking calls, so every feature waits in its queue.
+
+The **inverse Conway manoeuvre** uses the law deliberately: design the team structure you want the architecture to follow. If you want independent **Origination**, **Servicing** and **Collections** modules (Q164), create long-lived teams that own each one end to end, including schema, tests and on-call. Reorganising teams without changing ownership of code and data rarely works, and neither does a new architecture that cuts across existing teams.
+
+**Team Topologies** (Matthew Skelton and Manuel Pais, 2019) gives vocabulary for this:
+| Team type | Purpose | Banking example |
+|---|---|---|
+| Stream-aligned | Owns a business flow end to end | Loan origination team |
+| Platform | Self-service internal platform | CI/CD templates, logging, Kubernetes |
+| Enabling | Temporarily coaches other teams | Helps teams adopt EF Core or OpenTelemetry |
+| Complicated-subsystem | Deep specialist area | Interest and provisioning calculation engine |
+
+It also names three interaction modes (collaboration, X-as-a-Service, facilitating) and stresses **cognitive load**: a team should own no more than it can understand and run.
+
+**Practical consequences**
+- **Service boundaries should match team boundaries.** One team per service or module; avoid services co-owned by several teams.
+- **Microservices with one team** create overhead without autonomy, which is a strong argument for a modular monolith (Q158).
+- **Shared code needs an owner.** A "common" library edited by everyone becomes the coupling point.
+- Communication paths matter: if Collections and Servicing must talk daily to ship anything, the boundary may be wrong.
+
+**Trade-offs:** aligning teams to capabilities reduces handoffs but can duplicate specialist skills (DBA, security). Platform and enabling teams fill that gap without becoming a bottleneck.
+
+**Senior answer:** "When I propose boundaries, I ask who will own each part. If the answer is 'everyone' or 'the same five people', I keep it as one deployable with clear modules until the organisation changes."
+
+---
+
+### 416. Multi-tenant architecture
+Multi-tenant architecture serves several customers (tenants) from one deployment while keeping each tenant's data isolated. The main options are database-per-tenant, schema-per-tenant, and a shared schema with a `TenantId` column, trading isolation against cost.
+
+**Who is the tenant?** In a SaaS loan platform used by several banks or microfinance institutions, each institution is a tenant: data must never cross. **Branches of one bank are usually not tenants.** Head office needs cross-branch reports, so branch is a data-scoping and authorization dimension (Part 2, Q80), not an isolation boundary. Getting this wrong is a common design error.
+
+| Option | Isolation | Cost and operations | Fits |
+|---|---|---|---|
+| Database per tenant | Strongest; per-tenant backup, restore, encryption | Many databases to migrate and monitor; Azure SQL elastic pools help | Banks with strict regulatory or data-residency needs |
+| Schema per tenant | Medium; same server | Migrations per schema, hard beyond hundreds of tenants | Few tenants, moderate isolation |
+| Shared schema + `TenantId` | Weakest; relies on every query filtering | Cheapest, one migration | Many small tenants |
+
+Hybrids are common: small tenants in a shared database, large or regulated tenants in their own database, chosen by a **tenant catalog** at runtime.
+
+**Resolving the tenant:** from a validated JWT claim (`tenant_id`) or the host name, never from an unchecked header. Store it in a scoped `ITenantContext`.
+
+With a shared schema, an **EF Core global query filter** adds the tenant predicate to every query on that entity, so a forgotten `Where` cannot leak another bank's loans. `IgnoreQueryFilters()` bypasses it, so restrict and review its use.
+
+```csharp
+public sealed class LoansDbContext : DbContext
+{
+    private readonly ITenantContext _tenant;
+    public LoansDbContext(DbContextOptions<LoansDbContext> o, ITenantContext t) : base(o) => _tenant = t;
+
+    private Guid TenantId => _tenant.TenantId;  // read per context instance
+
+    protected override void OnModelCreating(ModelBuilder b) =>
+        b.Entity<Loan>().HasQueryFilter(l => l.TenantId == TenantId);
+}
+```
+Also set `TenantId` automatically in `SaveChanges` or an interceptor for new entities. Raw SQL, Dapper and stored procedures do not see EF filters.
+
+**Defence in depth: SQL Server Row-Level Security.** A security policy with a filter predicate (on reads) and block predicate (on writes) compares the row's `TenantId` with `SESSION_CONTEXT(N'TenantId')`. A connection interceptor calls `sp_set_session_context` when a connection opens. RLS then protects Dapper queries and reporting users too.
+
+**Noisy neighbours:** one tenant's month-end batch or heavy report slows everyone. Mitigate with per-tenant rate limiting, queued batch jobs with fair scheduling, read replicas for reporting, and moving large tenants to their own database.
+
+**Pitfalls**
+- Cache keys without the tenant (`loan:123` instead of `bank7:loan:123`).
+- Background jobs that run without a tenant context, so filters see nothing or everything.
+- Unique indexes that ignore `TenantId` (loan number unique per tenant, not globally).
+- No automated cross-tenant leak tests.
+
+**Senior answer:** "For banks I default to database-per-tenant or a hybrid, because isolation, per-tenant restore and audit outweigh cost. A shared schema needs both EF query filters and RLS."
+
+
+---
+
 ## Interview delivery tips
 - For each pattern, give **what it is → a banking example → when to use → when not to use**. Senior answers always include the trade-offs and costs.
 - Separate **legacy practice** (EF6 generic repositories, Castle Windsor service locator, EDMX anaemic entities) from **modern practice** (aggregate repositories or `DbContext` directly, constructor injection, rich domain models), and explain *why* the practice changed.
@@ -1683,4 +2503,25 @@ LoanPlatform.sln
 - [x] 163 – Domain services vs application services
 - [x] 164 – Structuring a large banking application for multiple teams
 
-**Total: 37 questions (128–164). No questions omitted.**
+**Section 33 – Architecture styles and approaches (398–416)**
+- [x] 398 – Architecture characteristics and trade-offs
+- [x] 399 – Overview of architecture styles and how to choose
+- [x] 400 – Monolith vs distributed monolith vs microservices
+- [x] 401 – Hexagonal and Onion Architecture
+- [x] 402 – Vertical Slice Architecture
+- [x] 403 – SOA vs microservices
+- [x] 404 – Event-driven architecture, choreography vs orchestration
+- [x] 405 – Event Sourcing and CQRS
+- [x] 406 – Microkernel (plug-in) architecture
+- [x] 407 – Serverless architecture
+- [x] 408 – API gateway and BFF
+- [x] 409 – Resilience patterns
+- [x] 410 – Service mesh and sidecar
+- [x] 411 – Service boundaries and data ownership
+- [x] 412 – Strangler Fig pattern
+- [x] 413 – Twelve-Factor App and cloud-native
+- [x] 414 – ADRs and the C4 model
+- [x] 415 – Conway's Law and team structure
+- [x] 416 – Multi-tenant architecture and data isolation
+
+**Total: 56 questions (128–164, 398–416). No questions omitted.**

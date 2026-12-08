@@ -19,7 +19,7 @@
 1. C# and .NET fundamentals
 2. ASP.NET MVC and ASP.NET Core
 3. Entity Framework and SQL Server
-4. Software architecture and design patterns
+4. Software architecture, architecture styles, and design patterns
 5. REST APIs and distributed systems
 6. Banking and financial application scenarios
 7. Performance optimization and production troubleshooting
@@ -242,6 +242,30 @@
 162. What is a bounded context?
 163. What is the difference between domain services and application services?
 164. How would you structure a large banking application to support multiple development teams?
+
+## 33. Architecture styles and approaches
+
+Questions 398–416 were added after the original guide, so they continue the overall numbering.
+
+398. What are architecture characteristics (quality attributes), and how do they drive architectural decisions?
+399. What are the main software architecture styles, and how do you choose between them?
+400. What is the difference between a monolith, a distributed monolith, and microservices?
+401. Explain Hexagonal Architecture (Ports and Adapters) and Onion Architecture. How do they relate to Clean Architecture?
+402. What is Vertical Slice Architecture, and how does it compare with Clean Architecture?
+403. What is Service-Oriented Architecture (SOA), and how does it differ from microservices?
+404. What is event-driven architecture? Explain choreography versus orchestration.
+405. What is Event Sourcing, and when would you combine it with CQRS?
+406. What is the microkernel (plug-in) architecture? Where would you use it in an enterprise application?
+407. What is serverless architecture, and when is it a good or poor fit?
+408. What is an API gateway? What is the Backend for Frontend (BFF) pattern?
+409. Explain resilience patterns: retry, timeout, circuit breaker, bulkhead, and fallback.
+410. What is a service mesh, and what is the sidecar pattern?
+411. How do you decompose a system into microservices and decide service boundaries and data ownership?
+412. What is the Strangler Fig pattern, and how would you use it to modernize a legacy application?
+413. What is the Twelve-Factor App methodology, and what does cloud-native mean?
+414. What are Architecture Decision Records (ADRs)? How do you document an architecture, for example with the C4 model?
+415. What is Conway's Law, and how does team structure affect architecture?
+416. What is multi-tenant architecture, and what are the options for isolating tenants' data?
 
 ---
 
