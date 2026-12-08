@@ -4,7 +4,7 @@
 **Target role:** Senior .NET Developer  
 **Experience profile:** Approximately 8 years of software development experience, including financial and ERP application development.
 
-> This preparation guide is based on the CV details discussed: C#, ASP.NET MVC, .NET Core, .NET Framework, Entity Framework, SQL Server, REST APIs, JavaScript/jQuery, financial and loan-management software, ERP development, and junior developer mentoring. Topics such as Redis, RabbitMQ, Docker, Clean Architecture, and React.js are included as preparation areas, not as claims of existing professional experience.
+> This preparation guide is based on the CV details discussed: C#, ASP.NET MVC, .NET Core, .NET Framework, Entity Framework, SQL Server, REST APIs, JavaScript/jQuery, financial and loan-management software, ERP development, and junior developer mentoring. Topics such as Redis, RabbitMQ, Docker, Clean Architecture, React.js, MongoDB, and Azure Cosmos DB are included as preparation areas, not as claims of existing professional experience.
 
 ## How to use this guide
 
@@ -27,6 +27,7 @@
 9. Senior developer ownership and leadership
 10. Practical coding and system design
 11. React.js front-end development
+12. Databases: SQL and NoSQL
 
 ---
 
@@ -611,7 +612,53 @@ Discuss transactions, idempotency, retries, workflow state, compensation, and re
 
 ---
 
-# Part 13 – Interactive Interview Practice
+# Part 13 – Databases: SQL and NoSQL
+
+Part 3 covers Entity Framework and SQL Server query performance. This Part covers database design, SQL beyond performance tuning, database operations, and NoSQL databases.
+
+## 30. Database design and SQL fundamentals
+
+369. What is normalization? Explain 1NF, 2NF, and 3NF, and when you would denormalize.
+370. What is the difference between a primary key, a unique key, a surrogate key, and a natural key?
+371. What are the ACID properties of a transaction?
+372. Which data types would you use to store money, dates, and identifiers in SQL Server, and why?
+373. How does SQL handle `NULL` values, and what are common `NULL`-related bugs?
+374. What is the difference between `WHERE` and `HAVING`? Explain the logical order in which a query is processed.
+375. What is the difference between a subquery, a correlated subquery, `EXISTS`, and `IN`?
+376. What is the difference between `UNION` and `UNION ALL`?
+377. What are views? When would you use an indexed view?
+378. What is the difference between stored procedures and functions, including scalar, inline table-valued, and multi-statement functions?
+
+## 31. Advanced SQL and database operations
+
+379. What are triggers, and why should they be used carefully?
+380. Explain the `MERGE` statement. How would you implement an upsert safely?
+381. Why is set-based SQL preferred over cursors and row-by-row processing?
+382. How would you write a search query with many optional filters that is both safe and efficient?
+383. How would you keep an audit history of changes to financial records?
+384. What is table partitioning, and when does it help?
+385. Explain SQL Server backup types and recovery models. What are RPO and RTO?
+386. What high-availability and disaster-recovery options does SQL Server offer?
+387. How do you deploy database schema changes safely?
+388. What is the difference between OLTP and OLAP? How would you handle heavy reporting on a busy transactional database?
+
+## 32. NoSQL databases
+
+389. What is NoSQL? Explain document, key-value, wide-column, and graph databases.
+390. When would you choose a NoSQL database over a relational database, especially in a financial application?
+391. Explain the CAP theorem and eventual consistency.
+392. How do you model data in a document database such as MongoDB? When do you embed and when do you reference?
+393. How do indexing and querying work in MongoDB?
+394. What is a partition key in Azure Cosmos DB, and how do you choose one?
+395. Beyond caching, what can Redis be used for?
+396. How do you use MongoDB from .NET, and how are transactions and concurrency handled in NoSQL databases?
+397. What is polyglot persistence? How would you keep data consistent between SQL Server and a NoSQL store?
+
+**Practical database design challenge:** Design the database schema for a loan repayment system with customers, loans, repayment schedules, payments, and an audit trail. Explain your keys, constraints, indexes, and data types, and write a query that lists overdue installments with the days overdue and the outstanding amount.
+
+---
+
+# Part 14 – Interactive Interview Practice
 
 Use these questions for mock interview sessions. Answer each one aloud or in writing before moving to the next.
 
@@ -651,7 +698,7 @@ A SQL query takes 15 seconds with 2 million records. Walk through your optimizat
 
 ---
 
-# Part 14 – Recommended Preparation Strategy
+# Part 15 – Recommended Preparation Strategy
 
 ## Study priority
 
@@ -687,7 +734,7 @@ A SQL query takes 15 seconds with 2 million records. Walk through your optimizat
 
 ---
 
-# Part 15 – Your Three Most Important Experience Stories
+# Part 16 – Your Three Most Important Experience Stories
 
 Your strongest interview advantage is your experience working on actual enterprise financial software, not simply knowing C# syntax.
 
