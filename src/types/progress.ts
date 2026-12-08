@@ -147,4 +147,6 @@ export interface Settings {
   collapseLongCode: boolean;
   hideContextInPractice: boolean;
   defaultSessionSize: number;
+  /** Desktop only: hide the navigation sidebar to give the reading area the full width. */
+  sidebarHidden: boolean;
 }

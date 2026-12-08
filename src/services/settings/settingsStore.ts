@@ -10,6 +10,7 @@ export const defaultSettings: Settings = {
   collapseLongCode: true,
   hideContextInPractice: false,
   defaultSessionSize: 10,
+  sidebarHidden: false,
 };
 
 const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
@@ -27,6 +28,7 @@ function normalize(raw: unknown): Settings {
       typeof v.hideContextInPractice === 'boolean' ? v.hideContextInPractice : defaultSettings.hideContextInPractice,
     defaultSessionSize:
       typeof v.defaultSessionSize === 'number' && v.defaultSessionSize > 0 ? Math.min(200, Math.round(v.defaultSessionSize)) : 10,
+    sidebarHidden: typeof v.sidebarHidden === 'boolean' ? v.sidebarHidden : defaultSettings.sidebarHidden,
   };
 }
 
@@ -34,6 +36,11 @@ export const settingsStore = createPersistentStore<Settings>(storage, 'settings'
 
 export function updateSettings(patch: Partial<Settings>): void {
   settingsStore.setState((s) => ({ ...s, ...patch }));
+}
+
+/** Shows or hides the desktop sidebar (the mobile drawer is unaffected). */
+export function toggleSidebar(): void {
+  settingsStore.setState((s) => ({ ...s, sidebarHidden: !s.sidebarHidden }));
 }
 
 export function resetSettings(): void {

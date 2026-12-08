@@ -2,6 +2,9 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { RefreshCw, TriangleExclamationPoint, X } from 'lucide-react';
 import { useContentState } from '@/app/ContentProvider';
+import { useSettings } from '@/hooks/useStores';
+import { toggleSidebar } from '@/services/settings/settingsStore';
+import { cn } from '@/utils/cn';
 import { SidebarContent } from './Sidebar';
 import { TopBar } from './TopBar';
 import { ShortcutsDialog } from './ShortcutsDialog';
@@ -15,6 +18,7 @@ export function AppShell() {
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
+  const sidebarHidden = useSettings().sidebarHidden;
 
   const closeDrawer = useCallback(() => {
     setDrawerOpen(false);
@@ -54,14 +58,18 @@ export function AppShell() {
     };
   }, [drawerOpen, closeDrawer]);
 
-  // "?" opens the shortcut reference from anywhere (except while typing).
+  // "?" opens the shortcut reference and "[" shows/hides the desktop sidebar (except while typing).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      if (e.key === '?' && !e.metaKey && !e.ctrlKey) {
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === '?') {
         e.preventDefault();
         setShortcutsOpen(true);
+      } else if (e.key === '[' && window.matchMedia('(min-width: 64rem)').matches && !document.querySelector('dialog[open]')) {
+        e.preventDefault();
+        toggleSidebar();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -77,8 +85,16 @@ export function AppShell() {
         Skip to content
       </a>
 
-      {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[264px] bg-ink lg:block" aria-label="Sidebar">
+      {/* Desktop sidebar: slides out when hidden; inert keeps its links out of the tab order and accessibility tree. */}
+      <aside
+        id="app-sidebar"
+        className={cn(
+          'fixed inset-y-0 left-0 z-30 hidden w-[264px] bg-ink transition-transform duration-[260ms] ease-[var(--ease-out)] lg:block',
+          sidebarHidden && '-translate-x-full',
+        )}
+        aria-label="Sidebar"
+        inert={sidebarHidden}
+      >
         <SidebarContent />
       </aside>
 
@@ -106,8 +122,14 @@ export function AppShell() {
         </div>
       )}
 
-      <div className="lg:pl-[264px]">
-        <TopBar menuButtonRef={menuButtonRef} onOpenMenu={() => setDrawerOpen(true)} onOpenShortcuts={() => setShortcutsOpen(true)} />
+      <div className={cn('transition-[padding] duration-[260ms] ease-[var(--ease-out)]', !sidebarHidden && 'lg:pl-[264px]')}>
+        <TopBar
+          menuButtonRef={menuButtonRef}
+          onOpenMenu={() => setDrawerOpen(true)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+          sidebarHidden={sidebarHidden}
+          onToggleSidebar={toggleSidebar}
+        />
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1280px] px-4 pb-24 pt-6 outline-none sm:px-6 lg:px-10 lg:pt-8">
           {state.status === 'loading' && <PageSkeleton />}
           {state.status === 'error' && (

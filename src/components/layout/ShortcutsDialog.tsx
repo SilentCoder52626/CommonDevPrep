@@ -9,6 +9,7 @@ const groups: Array<{ title: string; items: Array<[string[], string]> }> = [
       [['⌘ / Ctrl', 'K'], 'Search'],
       [['/'], 'Search'],
       [['?'], 'Show this list'],
+      [['['], 'Show / hide sidebar (desktop)'],
       [['Esc'], 'Close dialog or navigation'],
     ],
   },
