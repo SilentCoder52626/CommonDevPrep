@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "DevPrep – Senior .NET interview preparation platform built from Markdown answer files",
+  "description": "DevPrep – Senior .NET and React interview preparation platform built from Markdown answer files",
   "scripts": {
     "content": "node scripts/build-content.mjs",
     "predev": "npm run content",

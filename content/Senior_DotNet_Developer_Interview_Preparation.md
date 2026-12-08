@@ -4,7 +4,7 @@
 **Target role:** Senior .NET Developer  
 **Experience profile:** Approximately 8 years of software development experience, including financial and ERP application development.
 
-> This preparation guide is based on the CV details discussed: C#, ASP.NET MVC, .NET Core, .NET Framework, Entity Framework, SQL Server, REST APIs, JavaScript/jQuery, financial and loan-management software, ERP development, and junior developer mentoring. Topics such as Redis, RabbitMQ, Docker, and Clean Architecture are included as preparation areas, not as claims of existing professional experience.
+> This preparation guide is based on the CV details discussed: C#, ASP.NET MVC, .NET Core, .NET Framework, Entity Framework, SQL Server, REST APIs, JavaScript/jQuery, financial and loan-management software, ERP development, and junior developer mentoring. Topics such as Redis, RabbitMQ, Docker, Clean Architecture, and React.js are included as preparation areas, not as claims of existing professional experience.
 
 ## How to use this guide
 
@@ -26,6 +26,7 @@
 8. Testing, security, Git, deployment, and DevOps
 9. Senior developer ownership and leadership
 10. Practical coding and system design
+11. React.js front-end development
 
 ---
 
@@ -542,7 +543,75 @@ Discuss transactions, idempotency, retries, workflow state, compensation, and re
 
 ---
 
-# Part 12 – Interactive Interview Practice
+# Part 12 – React.js
+
+## 24. React fundamentals and rendering
+
+325. What is React, and how do the virtual DOM and reconciliation work?
+326. What is JSX, and what does it compile to?
+327. What is the difference between props and state?
+328. Explain the render phase and the commit phase. What triggers a re-render?
+329. Why are keys important when rendering lists?
+330. What are controlled and uncontrolled components?
+331. What is the difference between function components and class components?
+332. How does event handling work in React?
+333. What is lifting state up, and when would you use composition instead of prop drilling?
+
+## 25. Hooks
+
+334. Explain `useState` and how React batches state updates.
+335. Explain `useEffect`: dependencies, cleanup, and common mistakes.
+336. What is the difference between `useEffect` and `useLayoutEffect`?
+337. When should you use `useMemo` and `useCallback`?
+338. What is `useRef`, and when would you use it?
+339. Explain `useReducer`. When would you prefer it over `useState`?
+340. What is the Context API, and what are its performance pitfalls?
+341. How do you write a custom hook? Give an example.
+342. What are the Rules of Hooks, and why do they exist?
+
+## 26. State management and data fetching
+
+343. How do you decide between local state, Context, and a state-management library such as Redux Toolkit or Zustand?
+344. Explain Redux Toolkit: store, slices, reducers, and middleware.
+345. What is the difference between server state and client state? How does TanStack Query help?
+346. How would you call an ASP.NET Core API from React, including loading, error, and cancellation handling?
+347. How do you handle forms and validation in React?
+348. How do you avoid race conditions when fetching data in effects?
+
+## 27. Performance
+
+349. What causes unnecessary re-renders, and how do you find and fix them?
+350. What is `React.memo`, and when does it not help?
+351. How do you render very large lists efficiently?
+352. Explain code splitting and lazy loading with `React.lazy` and `Suspense`.
+353. What are `useTransition` and `useDeferredValue`, and what problem do they solve?
+354. How would you measure and improve the performance of a slow React page?
+
+## 28. Architecture, routing, and modern React
+
+355. How would you structure a large React application?
+356. How does client-side routing work with React Router? How do you implement protected routes?
+357. How do you use TypeScript effectively with React components and hooks?
+358. What are error boundaries, and which errors do they not catch?
+359. What is the difference between client-side rendering, server-side rendering, and static generation? When would you use Next.js?
+360. What are React Server Components, and how do they differ from server-side rendering?
+361. What changed in React 18 and React 19?
+
+## 29. Security, testing, and integration with ASP.NET Core
+
+362. How do you secure a React SPA that calls an ASP.NET Core API?
+363. How does React protect against XSS, and when are you still vulnerable?
+364. How do you handle CORS and environment configuration for a React app that calls an ASP.NET Core API?
+365. How do you test React components?
+366. How would you build and deploy a React app alongside an ASP.NET Core backend?
+367. How do you make a React application accessible?
+368. How would you migrate a jQuery or Razor-based MVC page to React incrementally?
+
+**Practical scenario:** Build a loan repayment schedule screen in React that loads data from an ASP.NET Core API, supports filtering and paging, and shows loading, empty, and error states. How would you design and implement it?
+
+---
+
+# Part 13 – Interactive Interview Practice
 
 Use these questions for mock interview sessions. Answer each one aloud or in writing before moving to the next.
 
@@ -582,7 +651,7 @@ A SQL query takes 15 seconds with 2 million records. Walk through your optimizat
 
 ---
 
-# Part 13 – Recommended Preparation Strategy
+# Part 14 – Recommended Preparation Strategy
 
 ## Study priority
 
@@ -618,7 +687,7 @@ A SQL query takes 15 seconds with 2 million records. Walk through your optimizat
 
 ---
 
-# Part 14 – Your Three Most Important Experience Stories
+# Part 15 – Your Three Most Important Experience Stories
 
 Your strongest interview advantage is your experience working on actual enterprise financial software, not simply knowing C# syntax.
 

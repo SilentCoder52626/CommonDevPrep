@@ -34,7 +34,7 @@ export function Logo({ tone = 'dark', compact = false }: { tone?: 'dark' | 'ligh
       </svg>
       <div className="leading-tight">
         <p className={tone === 'dark' ? 'text-[15px] font-semibold tracking-[-0.01em] text-white' : 'text-[15px] font-semibold tracking-[-0.01em] text-fg'}>DevPrep</p>
-        {!compact && <p className="text-[12px] text-white/55">Senior .NET interviews</p>}
+        {!compact && <p className="text-[12px] text-white/55">.NET & React interviews</p>}
       </div>
     </div>
   );

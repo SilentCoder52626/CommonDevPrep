@@ -11,7 +11,7 @@ export function useDebouncedValue<T>(value: T, delay = 250): T {
 
 export function useDocumentTitle(title: string | undefined): void {
   useEffect(() => {
-    document.title = title ? `${title} – DevPrep` : 'DevPrep – Senior .NET Interview Preparation';
+    document.title = title ? `${title} – DevPrep` : 'DevPrep – Senior .NET & React Interview Preparation';
   }, [title]);
 }
 
