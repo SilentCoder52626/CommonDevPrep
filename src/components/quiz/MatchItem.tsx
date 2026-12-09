@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CircleCheck } from 'lucide-react';
 import { useContent } from '@/app/ContentProvider';
-import { excerptOf, maskTerms, titleTerms } from '@/services/practice/quizService';
+import { practiceExcerpt } from '@/services/practice/quizService';
 import { InlineTitle } from '@/components/questions/QuestionRow';
 import { cn } from '@/utils/cn';
 import type { QuizItem } from '@/types/progress';
@@ -25,11 +25,8 @@ export function MatchItem({ item, answer, onAnswer }: QuizItemProps<Extract<Quiz
   const flashTimer = useRef<number>(0);
   useEffect(() => () => window.clearTimeout(flashTimer.current), []);
 
-  // Each excerpt hides only its own question's give-away terms, so every excerpt stays readable.
-  const excerpts = useMemo(
-    () => Object.fromEntries(questions.map((q) => [q.id, maskTerms(excerptOf(q, 200), titleTerms(q.title))])),
-    [questions],
-  );
+  // Each excerpt hides only its own question's give-away terms, from a passage that stays readable once masked.
+  const excerpts = useMemo(() => Object.fromEntries(questions.map((q) => [q.id, practiceExcerpt(q, 200)])), [questions]);
 
   const pairNumber = (id: string) => matched.indexOf(id) + 1;
 
@@ -130,7 +127,7 @@ export function MatchItem({ item, answer, onAnswer }: QuizItemProps<Extract<Quiz
                       <CircleCheck aria-hidden className="size-4" /> {pairNumber(q.id)}
                     </span>
                   ) : null}
-                  <span className="text-fg">{answered || matched.includes(q.id) ? excerptOf(q, 200) : excerpts[q.id]}</span>
+                  <span className="text-fg">{answered || matched.includes(q.id) ? excerpts[q.id].text : excerpts[q.id].masked}</span>
                 </button>
               </li>
             ))}

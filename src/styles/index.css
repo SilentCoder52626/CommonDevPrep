@@ -146,6 +146,21 @@
 .prose-dp > :first-child {
   margin-top: 0;
 }
+/* Compact Markdown inside quizzes (interview MCQ stem and explanation): size comes from the wrapper. */
+.prose-dp.quiz-md {
+  font-size: inherit;
+  line-height: inherit;
+  max-width: none;
+}
+.prose-dp.quiz-md p,
+.prose-dp.quiz-md ul,
+.prose-dp.quiz-md ol,
+.prose-dp.quiz-md .code-block {
+  margin-bottom: 0.65em;
+}
+.prose-dp.quiz-md > :last-child {
+  margin-bottom: 0;
+}
 .prose-dp p,
 .prose-dp ul,
 .prose-dp ol,

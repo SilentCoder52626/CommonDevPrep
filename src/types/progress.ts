@@ -77,6 +77,8 @@ export type QuizItem =
   | { kind: 'mcq-excerpt'; questionId: string; optionIds: string[] }
   /** Show an excerpt; choose the question it answers. Options are question ids. */
   | { kind: 'mcq-question'; questionId: string; optionIds: string[] }
+  /** Hand-written interview MCQ `mcqIndex` of the question; `optionOrder` lists its option indexes in display order. */
+  | { kind: 'mcq-interview'; questionId: string; mcqIndex: number; optionOrder: number[] }
   /** Fill blanked key terms; `blanks` are token indexes in the cloze paragraph, `bank` the word chips. */
   | { kind: 'cloze'; questionId: string; blanks: number[]; bank: string[] }
   /** Match questions (left) to excerpts (right, shuffled order). */

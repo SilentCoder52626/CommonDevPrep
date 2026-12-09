@@ -32,7 +32,7 @@ type PracticeMode = 'flashcards' | QuizMode;
 
 const MODES: Array<{ value: PracticeMode; label: string; description: string; icon: LucideIcon }> = [
   { value: 'flashcards', label: 'Flashcards', description: 'Answer out loud, reveal the model answer, rate yourself.', icon: Layers },
-  { value: 'mcq', label: quizModeLabels.mcq, description: 'Pick the right excerpt or question from four options.', icon: ListChecks },
+  { value: 'mcq', label: quizModeLabels.mcq, description: 'Interview-style questions and answer excerpts, four options each.', icon: ListChecks },
   { value: 'cloze', label: quizModeLabels.cloze, description: 'Put the key terms back into a paragraph from the answer.', icon: TextCursorInput },
   { value: 'match', label: quizModeLabels.match, description: 'Pair questions with excerpts of their answers, five at a time.', icon: Puzzle },
   { value: 'timed', label: quizModeLabels.timed, description: 'Answer against a countdown, then compare and rate yourself.', icon: Timer },
@@ -71,9 +71,9 @@ export default function PracticeSetupPage() {
   // Counts reflect only questions usable by the chosen mode (e.g. fill in the blanks needs key terms).
   const counts = useMemo(() => {
     const result = {} as Record<PracticeSource, number>;
-    for (const s of SOURCES) result[s.value] = mode === 'flashcards' ? pools[s.value].length : eligibleCount(index, mode, pools[s.value]);
+    for (const s of SOURCES) result[s.value] = mode === 'flashcards' ? pools[s.value].length : eligibleCount(index, mode, pools[s.value], direction);
     return result;
-  }, [pools, mode, index]);
+  }, [pools, mode, index, direction]);
 
   const poolSize = counts[source] ?? 0;
   const requested = customSize ? Math.max(1, Number(customSize) || 1) : Number(size) || poolSize;
@@ -333,6 +333,7 @@ export default function PracticeSetupPage() {
                 onChange={setDirection}
                 options={[
                   { value: 'mixed', label: 'Mixed' },
+                  { value: 'interview', label: 'Interview questions' },
                   { value: 'excerpt', label: 'Question → answer' },
                   { value: 'question', label: 'Answer → question' },
                 ]}

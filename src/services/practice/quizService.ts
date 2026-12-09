@@ -7,7 +7,8 @@ import type { ContentIndex, Question } from '@/types/content';
 import type { QuizAnswer, QuizItem, QuizMode, QuizSession, QuizSummary } from '@/types/progress';
 import { createId, shuffle } from '@/utils/random';
 
-export type McqDirection = 'mixed' | 'excerpt' | 'question';
+/** mixed: all styles; interview: hand-written MCQs only; excerpt / question: generated from the answers. */
+export type McqDirection = 'mixed' | 'interview' | 'excerpt' | 'question';
 
 export interface QuizConfig {
   mode: QuizMode;
@@ -31,18 +32,22 @@ export const quizModeLabels: Record<QuizMode, string> = {
 // ---------------------------------------------------------------------------------------------
 const plain = (md: string): string => md.replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\s+/g, ' ').trim();
 
-/** First one or two sentences of the summary, ≤ ~260 chars. */
-export function excerptOf(q: Question, maxLength = 260): string {
-  if (!q.summary) return '';
-  const text = plain(q.summary);
-  const sentences = text.match(/[^.!?]+[.!?]+(\s|$)/g) ?? [text];
+/** First sentences of `text` that fit in `maxLength` characters (cut with "…" if one sentence is longer). */
+function clip(text: string, maxLength: number): string {
+  // Split only where punctuation is followed by whitespace, so "r.IsReversed" or "GC.Collect()" stay intact.
+  const sentences = text.split(/(?<=[.!?])\s+/);
   let out = '';
   for (const s of sentences) {
-    if (out && (out + s).length > maxLength) break;
-    out += s;
+    if (out && `${out} ${s}`.length > maxLength) break;
+    out = out ? `${out} ${s}` : s;
   }
   out = out.trim() || text;
   return out.length > maxLength ? `${out.slice(0, maxLength - 1).trimEnd()}…` : out;
+}
+
+/** First one or two sentences of the summary, ≤ ~260 chars. */
+export function excerptOf(q: Question, maxLength = 260): string {
+  return q.summary ? clip(plain(q.summary), maxLength) : '';
 }
 
 const STOP_WORDS = new Set(
@@ -86,7 +91,87 @@ export function maskTerms(text: string, terms: MaskTerm[]): string {
   const loose = terms.filter((t) => !t.exact).map((t) => escapeRe(t.word));
   if (exact.length) out = out.replace(new RegExp(`\\b(${exact.join('|')})(e?s)?\\b`, 'g'), '•••');
   if (loose.length) out = out.replace(new RegExp(`\\b(${loose.join('|')})(e?s)?\\b`, 'gi'), '•••');
-  return out;
+  // A masked multi-word term ("INNER JOIN", "Unit of Work") reads as one gap, not a row of them.
+  return out.replace(/•••(?:[\s/-]+•••)+/g, '•••');
+}
+
+// ---------------------------------------------------------------------------------------------
+// Practice excerpts: a passage of the answer that stays readable once its give-away terms are masked
+// ---------------------------------------------------------------------------------------------
+/** Share of words hidden by masking (0–1). */
+const maskedShare = (masked: string): number => {
+  const words = masked.split(/\s+/).filter(Boolean);
+  return words.length ? words.filter((w) => w.includes('•••')).length / words.length : 1;
+};
+
+/** Above this share an excerpt stops reading as prose, so another passage of the answer is preferred. */
+const READABLE_SHARE = 0.12;
+
+/** Prose passages of an answer in document order: paragraphs and list items, without code, tables or headings. */
+function answerPassages(markdown: string): string[] {
+  const out: string[] = [];
+  let fence = false;
+  let block: string[] = [];
+  const flush = () => {
+    const text = block.join(' ').trim();
+    block = [];
+    if (text) out.push(text);
+  };
+  for (const line of markdown.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      flush();
+      fence = !fence;
+      continue;
+    }
+    if (fence) continue;
+    if (!line.trim() || /^\s*(#|\||>)/.test(line)) {
+      flush();
+      continue;
+    }
+    const item = line.match(/^\s*(?:[-*+]|\d+\.)\s+(.*)$/);
+    if (item) {
+      flush();
+      block.push(item[1]);
+    } else block.push(line.trim());
+  }
+  flush();
+  return out
+    // drop a leading label ("**Pitfalls:**", "**Note**:") but keep bold lead sentences
+    .map((p) => plain(p.replace(/^\*\*[^*]{1,40}?:\*\*\s*|^\*\*[^*]{1,40}?\*\*:\s*/, '')))
+    .filter((p) => p.length >= 60 && !/:$/.test(p));
+}
+
+export interface PracticeExcerpt {
+  /** The passage as written. */
+  text: string;
+  /** The same passage with the question's give-away terms masked. */
+  masked: string;
+}
+
+const excerptCache = new WeakMap<Question, Map<number, PracticeExcerpt>>();
+
+/**
+ * The excerpt shown in multiple choice and match pairs. It is the opening summary when that stays readable
+ * after masking; when the title's terms *are* the content (e.g. "Explain INNER JOIN, LEFT JOIN…"), masking
+ * would leave mostly "•••", so the first passage of the answer that reads cleanly is used instead (or the
+ * least-masked one if none does).
+ */
+export function practiceExcerpt(q: Question, maxLength = 260): PracticeExcerpt {
+  let byLength = excerptCache.get(q);
+  if (!byLength) excerptCache.set(q, (byLength = new Map()));
+  const cached = byLength.get(maxLength);
+  if (cached) return cached;
+
+  const terms = titleTerms(q.title);
+  const candidates = [excerptOf(q, maxLength), ...answerPassages(q.answerMarkdown).slice(0, 12).map((p) => clip(p, maxLength))]
+    .filter((t, i, all) => t && all.indexOf(t) === i)
+    .map((text) => ({ text, masked: maskTerms(text, terms) }));
+  const result =
+    candidates.find((c) => maskedShare(c.masked) <= READABLE_SHARE) ??
+    candidates.reduce<PracticeExcerpt | undefined>((best, c) => (!best || maskedShare(c.masked) < maskedShare(best.masked) ? c : best), undefined) ??
+    { text: '', masked: '' };
+  byLength.set(maxLength, result);
+  return result;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -154,7 +239,7 @@ export function areNearDuplicates(index: ContentIndex, a: Question, b: Question)
   const m = similarityModel(index);
   const title = cosine(m.title.get(a.id), m.title.get(b.id));
   const content = cosine(m.full.get(a.id), m.full.get(b.id));
-  return title >= 0.95 || (title >= 0.72 && content >= 0.25) || (!!a.summary && excerptOf(a) === excerptOf(b));
+  return title >= 0.95 || (title >= 0.72 && content >= 0.25) || (!!a.summary && (excerptOf(a) === excerptOf(b) || practiceExcerpt(a).text === practiceExcerpt(b).text));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -194,8 +279,20 @@ export const normalizeAnswer = (s: string): string =>
     .replace(/[\s,;:.!?]+$/, '')
     .trim();
 
-export const isEligible = (mode: QuizMode, q: Question): boolean =>
-  mode === 'timed' ? true : mode === 'cloze' ? blankableTerms(q).length >= 2 : !!q.summary;
+const hasMcqs = (q: Question): boolean => (q.mcqs?.length ?? 0) > 0;
+
+export const isEligible = (mode: QuizMode, q: Question, direction: McqDirection = 'mixed'): boolean => {
+  switch (mode) {
+    case 'timed':
+      return true;
+    case 'cloze':
+      return blankableTerms(q).length >= 2;
+    case 'match':
+      return !!q.summary;
+    case 'mcq':
+      return direction === 'interview' ? hasMcqs(q) : direction === 'mixed' ? !!q.summary || hasMcqs(q) : !!q.summary;
+  }
+};
 
 // ---------------------------------------------------------------------------------------------
 // Building quizzes
@@ -231,9 +328,16 @@ function distractors(index: ContentIndex, target: Question, n: number, accept: (
 function buildItems(index: ContentIndex, config: QuizConfig, targets: Question[]): QuizItem[] {
   switch (config.mode) {
     case 'mcq':
-      return targets.map((q, i) => {
+      return targets.map((q, i): QuizItem => {
         const direction = config.direction ?? 'mixed';
-        const kind = direction === 'excerpt' ? 'mcq-excerpt' : direction === 'question' ? 'mcq-question' : i % 2 === 0 ? 'mcq-excerpt' : 'mcq-question';
+        // Mixed rotates interview → excerpt → question, falling back to what the question supports.
+        const wanted =
+          direction === 'mixed' ? (['mcq-interview', 'mcq-excerpt', 'mcq-question'] as const)[i % 3] : direction === 'interview' ? 'mcq-interview' : direction === 'excerpt' ? 'mcq-excerpt' : 'mcq-question';
+        const kind = wanted === 'mcq-interview' && !hasMcqs(q) ? 'mcq-excerpt' : wanted !== 'mcq-interview' && !q.summary ? 'mcq-interview' : wanted;
+        if (kind === 'mcq-interview') {
+          const mcqIndex = Math.floor(Math.random() * q.mcqs.length);
+          return { kind, questionId: q.id, mcqIndex, optionOrder: shuffle(q.mcqs[mcqIndex].options.map((_, k) => k)) };
+        }
         const optionIds = shuffle([q.id, ...distractors(index, q, 3, (x) => !!x.summary)]);
         return { kind, questionId: q.id, optionIds };
       });
@@ -283,15 +387,17 @@ function buildItems(index: ContentIndex, config: QuizConfig, targets: Question[]
   }
 }
 
-export function eligibleCount(index: ContentIndex, mode: QuizMode, questionIds: string[]): number {
+export function eligibleCount(index: ContentIndex, mode: QuizMode, questionIds: string[], direction?: McqDirection): number {
   return questionIds.filter((id) => {
     const q = index.byId.get(id);
-    return q ? isEligible(mode, q) : false;
+    return q ? isEligible(mode, q, direction) : false;
   }).length;
 }
 
 export function createQuiz(index: ContentIndex, config: QuizConfig): QuizSession | null {
-  const eligible = config.questionIds.map((id) => index.byId.get(id)).filter((q): q is Question => !!q && isEligible(config.mode, q));
+  const eligible = config.questionIds
+    .map((id) => index.byId.get(id))
+    .filter((q): q is Question => !!q && isEligible(config.mode, q, config.direction));
   const minimum = config.mode === 'match' ? 2 : 1;
   if (eligible.length < minimum) return null;
   const ordered = config.order === 'random' ? shuffle(eligible) : eligible;

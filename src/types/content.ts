@@ -26,8 +26,21 @@ export interface Question {
   summary: string | null;
   /** Prose paragraph with ≥ 2 key terms (**bold** / `code`), used by fill in the blanks. */
   cloze: string | null;
+  /** Hand-written interview multiple-choice questions from Part_N_..._MCQ.md (may be empty). */
+  mcqs: AuthoredMcq[];
   sourceFile: string;
   order: number;
+}
+
+export interface AuthoredMcq {
+  /** Question stem (Markdown; may contain a code block). */
+  prompt: string;
+  /** Options as inline Markdown, in file order. */
+  options: string[];
+  /** Index of the correct option in `options`. */
+  answer: number;
+  /** Why the answer is right and the distractors are wrong (Markdown). */
+  explanation: string;
 }
 
 export interface Topic {

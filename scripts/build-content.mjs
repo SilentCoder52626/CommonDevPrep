@@ -19,6 +19,7 @@
  *    Part-level notes; coverage checklists are skipped (they duplicate the question list).
  * 3. Align answer items to source items by order (counts must match). Numbering differences
  *    are reported as warnings — the source files are never modified.
+ * 4. Attach hand-written interview MCQs from Part_N_..._MCQ.md files (see parseMcqFile).
  */
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
@@ -370,6 +371,97 @@ function deriveMaterial(answerMarkdown, title) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// 2c. Hand-written interview multiple-choice questions (Part_N_..._MCQ.md)
+// ---------------------------------------------------------------------------------------------
+/**
+ * Format, per question (several `**Question:**` blocks may follow one heading):
+ *
+ *   ### Q38                         (or "### Challenge 3", "### Exercise 2", "### Practical")
+ *   **Question:** stem in Markdown, optionally followed by a fenced code block
+ *   - [ ] wrong option
+ *   - [x] correct option
+ *   - [ ] wrong option
+ *   **Explanation:** why the answer is right and the others are wrong
+ */
+const MCQ_HEADING = /^###\s+(Q(\d+)|Challenge\s+(\d+)|Exercise\s+(\d+)|Practical)\s*$/i;
+const MCQ_OPTION = /^\s*[-*]\s+\[( |x|X)\]\s+(.+?)\s*$/;
+
+function mcqKeyToId(partNumber, heading) {
+  const m = heading.match(MCQ_HEADING);
+  if (!m) return null;
+  if (m[2]) return `part-${partNumber}-q${m[2]}`;
+  if (m[3]) return `part-${partNumber}-c${m[3]}`;
+  if (m[4]) return `part-${partNumber}-e${m[4]}`;
+  return `part-${partNumber}-practical-1`;
+}
+
+function parseMcqFile(text, file, partNumber) {
+  /** @type {Map<string, Array<{prompt: string, options: string[], answer: number, explanation: string}>>} */
+  const byId = new Map();
+  let id = null;
+  let heading = null;
+  let current = null; // { promptLines, options, answers, explanationLines, stage }
+  const problems = [];
+
+  const close = () => {
+    if (!current || !id) return;
+    const prompt = trimBlock(current.promptLines);
+    const explanation = trimBlock(current.explanationLines);
+    const where = `${file} ${heading}`;
+    if (!prompt) problems.push(`${where}: question text is empty`);
+    else if (current.options.length < 3 || current.options.length > 5) problems.push(`${where}: ${current.options.length} options (expected 3–5)`);
+    else if (current.answers.length !== 1) problems.push(`${where}: ${current.answers.length} options marked [x] (expected exactly 1)`);
+    else if (!explanation) problems.push(`${where}: missing **Explanation:**`);
+    else {
+      if (!byId.has(id)) byId.set(id, []);
+      byId.get(id).push({ prompt, options: current.options, answer: current.answers[0], explanation });
+    }
+    current = null;
+  };
+
+  for (const { line, inFence } of linesWithFence(text)) {
+    const h = !inFence && line.match(MCQ_HEADING);
+    if (h) {
+      close();
+      heading = line.replace(/^###\s+/, '').trim();
+      id = mcqKeyToId(partNumber, line);
+      continue;
+    }
+    if (!inFence && /^#{1,3}\s/.test(line)) {
+      close();
+      id = null;
+      continue;
+    }
+    if (!id) continue;
+    const q = !inFence && line.match(/^\*\*Question:\*\*\s*(.*)$/);
+    if (q) {
+      close();
+      current = { promptLines: [q[1]], options: [], answers: [], explanationLines: [], stage: 'prompt' };
+      continue;
+    }
+    if (!current) continue;
+    const ex = !inFence && line.match(/^\*\*Explanation:\*\*\s*(.*)$/);
+    if (ex) {
+      current.stage = 'explanation';
+      current.explanationLines.push(ex[1]);
+      continue;
+    }
+    const opt = !inFence && current.stage !== 'explanation' && line.match(MCQ_OPTION);
+    if (opt) {
+      current.stage = 'options';
+      if (opt[1].toLowerCase() === 'x') current.answers.push(current.options.length);
+      current.options.push(opt[2]);
+      continue;
+    }
+    if (current.stage === 'prompt') current.promptLines.push(line);
+    else if (current.stage === 'explanation') current.explanationLines.push(line);
+    else if (line.trim()) problems.push(`${file} ${heading}: unexpected line between options: ${line.trim().slice(0, 60)}`);
+  }
+  close();
+  return { byId, problems };
+}
+
+// ---------------------------------------------------------------------------------------------
 // 3. Alignment and output
 // ---------------------------------------------------------------------------------------------
 const idFor = (partNumber, kind, number, practicalIndex) => {
@@ -512,13 +604,30 @@ async function main() {
     ids.add(q.id);
   }
 
+  // Hand-written interview MCQs, one file per Part.
+  const mcqFiles = entries
+    .filter((f) => /^Part_\d+_.+_MCQ\.md$/.test(f))
+    .sort((a, b) => Number(a.match(/^Part_(\d+)/)[1]) - Number(b.match(/^Part_(\d+)/)[1]));
+  const byQuestionId = new Map(questions.map((q) => [q.id, q]));
+  for (const q of questions) q.mcqs = [];
+  for (const file of mcqFiles) {
+    const partNumber = Number(file.match(/^Part_(\d+)/)[1]);
+    const { byId, problems } = parseMcqFile(await readTracked(file), file, partNumber);
+    for (const p of problems) warn(`MCQ ${p}`);
+    for (const [id, mcqs] of byId) {
+      const q = byQuestionId.get(id);
+      if (q) q.mcqs.push(...mcqs);
+      else warn(`MCQ ${file}: no question with id ${id} — check the heading.`);
+    }
+  }
+
   const output = { version: 1, generatedAt: new Date().toISOString(), sourceFiles, warnings, parts, questions };
   await mkdir(path.dirname(outFile), { recursive: true });
   await writeFile(outFile, JSON.stringify(output));
 
   console.log(`[content] ${parts.length} parts, ${questions.length} items → ${path.relative(projectRoot, outFile)}`);
   for (const p of parts) console.log(`  Part ${String(p.number).padStart(2)}  ${String(p.questionIds.length).padStart(3)} items  ${p.title}`);
-  console.log(`  practice material: ${questions.filter((q) => q.summary).length} summaries, ${questions.filter((q) => q.cloze).length} fill-in-the-blank paragraphs`);
+  console.log(`  practice material: ${questions.filter((q) => q.summary).length} summaries, ${questions.filter((q) => q.cloze).length} fill-in-the-blank paragraphs, ${questions.reduce((n, q) => n + q.mcqs.length, 0)} interview MCQs (${questions.filter((q) => q.mcqs.length).length} questions)`);
   for (const w of warnings) console.warn(`  ⚠ ${w}`);
 }
 

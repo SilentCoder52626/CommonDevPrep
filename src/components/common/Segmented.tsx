@@ -29,7 +29,7 @@ export function Segmented<T extends string>({
           <label
             key={o.value}
             className={cn(
-              'relative flex-1 cursor-pointer rounded-lg px-3 py-1.5 text-center text-[13px] font-medium transition-colors sm:flex-none',
+              'relative grid flex-1 cursor-pointer place-items-center rounded-lg px-3 py-1.5 text-center text-[13px] font-medium transition-colors sm:flex-none',
               value === o.value ? 'bg-surface text-fg shadow-card' : 'text-fg-muted hover:text-fg',
             )}
           >

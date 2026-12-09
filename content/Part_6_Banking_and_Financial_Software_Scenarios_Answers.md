@@ -1693,18 +1693,25 @@ CREATE TABLE dbo.InterestAccrual
 );
 ```
 ```csharp
-public async Task AccrueAsync(int loanId, DateOnly date, CancellationToken ct)
+public Task AccrueAsync(int loanId, DateOnly date, CancellationToken ct)
 {
-    await using var tx = await db.Database.BeginTransactionAsync(ct);
-    if (await db.InterestAccruals.AnyAsync(a => a.LoanId == loanId && a.AccrualDate == date, ct)) return;   // already done
+    // With EnableRetryOnFailure (Q205, Q220) a user-started transaction must run inside the execution strategy,
+    // so a transient failure retries the whole unit instead of throwing InvalidOperationException.
+    var strategy = db.Database.CreateExecutionStrategy();
+    return strategy.ExecuteAsync(async () =>
+    {
+        db.ChangeTracker.Clear();                                // a retry starts from a clean context
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await db.InterestAccruals.AnyAsync(a => a.LoanId == loanId && a.AccrualDate == date, ct)) return;   // already done
 
-    var loan = await db.Loans.SingleAsync(l => l.Id == loanId, ct);
-    var accrual = calculator.Accrue(loan, date);
-    db.InterestAccruals.Add(accrual);
-    loan.AddAccruedInterest(accrual.Amount);                 // balance update + accrual row in the SAME transaction
+        var loan = await db.Loans.SingleAsync(l => l.Id == loanId, ct);
+        var accrual = calculator.Accrue(loan, date);
+        db.InterestAccruals.Add(accrual);
+        loan.AddAccruedInterest(accrual.Amount);             // balance update + accrual row in the SAME transaction
 
-    try { await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); }
-    catch (DbUpdateException ex) when (ex.IsUniqueViolation()) { /* another instance processed it: safe to ignore */ }
+        try { await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation()) { /* another instance processed it: safe to ignore */ }
+    });
 }
 ```
 The accrual row and the balance change commit together, so a crash between them is impossible. A rerun sees the existing row and skips.

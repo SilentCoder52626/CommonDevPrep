@@ -735,9 +735,12 @@ BACKUP DATABASE LoanDb TO URL = 'https://backup.blob.core.windows.net/sql/LoanDb
 BACKUP LOG LoanDb TO DISK = 'R:\Backup\LoanDb_log_1415.trn' WITH CHECKSUM;
 
 -- Someone ran a bad UPDATE on Repayment at 14:32. Restore a copy to 14:31.
-RESTORE DATABASE LoanDb_Recover FROM DISK = 'R:\Backup\LoanDb_full.bak'
+RESTORE DATABASE LoanDb_Recover FROM URL = 'https://backup.blob.core.windows.net/sql/LoanDb_full.bak'
     WITH MOVE 'LoanDb' TO 'D:\Data\LoanDb_Recover.mdf', MOVE 'LoanDb_log' TO 'L:\Log\LoanDb_Recover.ldf', NORECOVERY;
 RESTORE DATABASE LoanDb_Recover FROM DISK = 'R:\Backup\LoanDb_diff_1200.bak' WITH NORECOVERY;
+-- Then EVERY log backup taken after the differential, in order; skipping one breaks the log chain.
+RESTORE LOG LoanDb_Recover FROM DISK = 'R:\Backup\LoanDb_log_1215.trn' WITH NORECOVERY;
+-- ... 12:30, 12:45 ... 14:00, each WITH NORECOVERY ...
 RESTORE LOG LoanDb_Recover FROM DISK = 'R:\Backup\LoanDb_log_1415.trn' WITH NORECOVERY;
 RESTORE LOG LoanDb_Recover FROM DISK = 'R:\Backup\LoanDb_log_1430.trn' WITH NORECOVERY;
 RESTORE LOG LoanDb_Recover FROM DISK = 'R:\Backup\LoanDb_log_1445.trn'

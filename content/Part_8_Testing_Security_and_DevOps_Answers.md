@@ -975,7 +975,7 @@ git push --force-with-lease     # safer than --force: fails if someone else push
 # Production hotfix was committed to main; apply only that fix to the release branch
 git switch release/2026.12
 git cherry-pick -x 4f2c9ab          # -x appends "(cherry picked from commit 4f2c9ab)" for traceability
-git cherry-pick a1b2c3d..e4f5g6h    # a range (excludes the first commit; use a1b2c3d^..e4f5g6h to include it)
+git cherry-pick a1b2c3d..e4f5a6b    # a range (excludes the first commit; use a1b2c3d^..e4f5a6b to include it)
 git cherry-pick --continue          # after resolving conflicts (or --abort)
 ```
 

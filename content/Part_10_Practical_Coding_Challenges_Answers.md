@@ -192,7 +192,7 @@ CREATE INDEX IX_CustomerContact_Customer_Latest ON dbo.CustomerContact (Customer
 ```csharp
 public sealed record CustomerContact(int Id, int CustomerId, string Phone, string Email, DateTime UpdatedAt);
 
-// In memory (.NET 6+ MaxBy is concise but cannot express a tie-breaker; use OrderBy...First for determinism)
+// In memory: OrderBy...ThenBy...First, or .NET 6+ MaxBy with a tuple key: g.MaxBy(c => (c.UpdatedAt, c.Id)) (tuples compare element by element)
 var latestInMemory = contacts
     .GroupBy(c => c.CustomerId)
     .Select(g => g.OrderByDescending(c => c.UpdatedAt).ThenByDescending(c => c.Id).First())
@@ -1185,6 +1185,8 @@ public interface ICacheService
 public sealed class RedisCacheService(IDistributedCache cache, ILogger<RedisCacheService> log) : ICacheService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    // One gate per key. This grows with every distinct key: for unbounded key spaces use a fixed set of striped
+    // locks (e.g. 1,024 semaphores picked by key hash) or evict idle entries. .NET 9 HybridCache does this for you.
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new();
 
     public async Task<T?> GetOrSetAsync<T>(string key, Func<CancellationToken, Task<T?>> factory, TimeSpan ttl, CancellationToken ct = default)

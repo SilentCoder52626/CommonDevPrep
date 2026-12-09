@@ -509,7 +509,6 @@ public async Task<IResult> PostRepayment(PostRepaymentRequest req, [FromHeader(N
     if (existing is not null)
     {
         if (existing.RequestHash != hash) return Results.Problem("Idempotency-Key reused with a different request.", statusCode: 422);
-        if (existing.Status == "InProgress") return Results.Problem("Request is already being processed.", statusCode: 409);
         return Results.Content(existing.ResponseBody, "application/json", statusCode: existing.ResponseCode);   // replay original result
     }
 
@@ -519,7 +518,7 @@ public async Task<IResult> PostRepayment(PostRepaymentRequest req, [FromHeader(N
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var record = new IdempotencyRecord(clientId, key, hash, "InProgress", DateTime.UtcNow);
         db.IdempotencyRecords.Add(record);
-        await db.SaveChangesAsync(ct);                    // PK violation here = concurrent duplicate
+        await db.SaveChangesAsync(ct);                    // a concurrent duplicate blocks here until we commit
 
         var result = await svc.PostAsync(req, ct);        // uses the same DbContext
         record.Complete(201, JsonSerializer.Serialize(result));
@@ -529,7 +528,13 @@ public async Task<IResult> PostRepayment(PostRepaymentRequest req, [FromHeader(N
     }
     catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2627 or 2601 })
     {
-        return Results.Problem("Duplicate request in progress.", statusCode: 409);
+        // We were the concurrent duplicate: our insert waited on the key until the first request committed.
+        // Its record is now complete, so replay its result instead of failing the client's retry.
+        db.ChangeTracker.Clear();
+        var winner = await db.IdempotencyRecords.AsNoTracking().SingleAsync(r => r.ClientId == clientId && r.IdempotencyKey == key, ct);
+        return winner.RequestHash != hash
+            ? Results.Problem("Idempotency-Key reused with a different request.", statusCode: 422)
+            : Results.Content(winner.ResponseBody, "application/json", statusCode: winner.ResponseCode);
     }
 }
 ```
@@ -539,6 +544,8 @@ public async Task<IResult> PostRepayment(PostRepaymentRequest req, [FromHeader(N
 - Reject reuse of a key with a **different payload** (`422`).
 - Store the **original response** so a retry returns the same result (same repayment ID), not a new one.
 - Because the key and the business change are written in **one transaction**, a crash cannot leave a "completed" key without the repayment, or the reverse.
+- A concurrent duplicate **waits** on the key's lock until the first request commits, then hits the unique key and replays the stored response. Other requests only ever see a completed record, so there is no visible "in progress" state.
+- Trade-off: the key stays locked for the whole operation, so keep it short. For long-running work (for example a slow call to a core banking system), reserve the key first in its **own committed transaction** with `Status = InProgress`, return `409 Conflict` to duplicates while it runs, and mark it `Completed` afterwards; you then also need a recovery job for keys stuck in `InProgress` after a crash.
 - Implement it once as **middleware or an endpoint filter** for all `POST` endpoints that need it, rather than in every action.
 - The IETF has a draft standard for the `Idempotency-Key` header, and the approach is widely used by payment APIs.
 

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Check, CircleCheck, CircleX } from 'lucide-react';
 import { useContent } from '@/app/ContentProvider';
 import { useHotkeys } from '@/hooks/useHotkeys';
-import { excerptOf, maskTerms, titleTerms } from '@/services/practice/quizService';
+import { excerptOf, practiceExcerpt } from '@/services/practice/quizService';
 import { Button } from '@/components/common/Button';
 import { InlineTitle } from '@/components/questions/QuestionRow';
 import { cn } from '@/utils/cn';
@@ -20,14 +20,14 @@ export function McqItem({ item, answer, onAnswer }: QuizItemProps<Extract<QuizIt
   const answered = answer?.kind === 'mcq' ? answer : null;
   const chosen = answered?.choiceId ?? selected;
 
-  // Mask give-away words so the right option cannot be found by keyword matching alone. Every
-  // excerpt hides its own question's terms, so masking itself never points at the answer.
+  // Give-away words are masked so the right option cannot be found by keyword matching alone. Each excerpt
+  // hides only its own question's terms (so masking never points at the answer), and practiceExcerpt picks
+  // a passage that stays readable once masked.
   const masked = useMemo(() => {
     if (item.kind === 'mcq-excerpt') {
-      return Object.fromEntries(options.map((o) => [o.id, maskTerms(excerptOf(o), titleTerms(o.title))]));
+      return Object.fromEntries(options.map((o) => [o.id, practiceExcerpt(o).masked]));
     }
-    const terms = [question, ...options].flatMap((q) => titleTerms(q.title));
-    return { prompt: maskTerms(excerptOf(question), terms) } as Record<string, string>;
+    return { prompt: practiceExcerpt(question).masked } as Record<string, string>;
   }, [item.kind, question, options]);
 
   const submit = (choiceId: string | null) => {

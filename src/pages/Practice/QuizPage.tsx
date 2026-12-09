@@ -14,6 +14,7 @@ import { ProgressBar } from '@/components/common/Progress';
 import { useToast } from '@/components/common/Toast';
 import { InlineTitle } from '@/components/questions/QuestionRow';
 import { McqItem } from '@/components/quiz/McqItem';
+import { InterviewMcqItem } from '@/components/quiz/InterviewMcqItem';
 import { ClozeItem } from '@/components/quiz/ClozeItem';
 import { MatchItem } from '@/components/quiz/MatchItem';
 import { TimedItem } from '@/components/quiz/TimedItem';
@@ -88,6 +89,8 @@ function ActiveQuiz({ quiz }: { quiz: QuizSession }) {
       case 'mcq-excerpt':
       case 'mcq-question':
         return <McqItem key={key} item={item} answer={answer} onAnswer={onAnswer} />;
+      case 'mcq-interview':
+        return <InterviewMcqItem key={key} item={item} answer={answer} onAnswer={onAnswer} />;
       case 'cloze':
         return <ClozeItem key={key} item={item} answer={answer} onAnswer={onAnswer} />;
       case 'match':

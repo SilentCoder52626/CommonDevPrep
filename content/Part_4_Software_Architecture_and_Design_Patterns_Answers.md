@@ -947,7 +947,7 @@ if (new OverdueLoanSpec(today).IsSatisfiedBy(loan)) throw new DomainException("C
 ```
 
 **Notes**
-- Combining specifications with `And`/`Or` requires **rewriting expression parameters** (an `ExpressionVisitor`), because EF Core cannot translate `Expression.Invoke`. Libraries such as **Ardalis.Specification** provide composition, includes, ordering, and paging.
+- Combining specifications with `And`/`Or` means **rewriting expression parameters** (an `ExpressionVisitor`) so both sides share one parameter. EF6 rejects `Expression.Invoke` outright; EF Core can usually inline an invoked lambda, but the rewritten expression is portable and translates predictably. Libraries such as **Ardalis.Specification** provide composition, includes, ordering, and paging.
 - Keep specifications **translatable**: only use expressions EF can turn into SQL (no custom C# methods inside the criteria).
 - **Avoid it when** the criterion is used once or is trivial. A plain LINQ `Where` is clearer. Specifications add value through **reuse and naming**, not as a default for every query.
 
